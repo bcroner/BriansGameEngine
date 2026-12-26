@@ -1,0 +1,102 @@
+{
+  "scene": "ArenaWaveShooter",
+  "entities": [
+    {
+      "name": "Arena_Floor",
+      "position": [
+        0.0,
+        -0.5,
+        0.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        20.0,
+        1.0,
+        20.0
+      ],
+      "mesh": {
+        "assetPath": "",
+        "baseColor": [
+          0.2,
+          0.22,
+          0.26,
+          1.0
+        ]
+      },
+      "rigidBody": {
+        "type": 0,
+        "halfExtents": [
+          10.0,
+          0.5,
+          10.0
+        ]
+      }
+    },
+    {
+      "name": "Arena_Hero",
+      "position": [
+        0.0,
+        0.75,
+        0.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.5,
+        1.0
+      ],
+      "mesh": {
+        "assetPath": "",
+        "baseColor": [
+          0.25,
+          0.75,
+          1.0,
+          1.0
+        ]
+      },
+      "script": {
+        "path": "Sandbox/ArenaWaveShooter/player_controller.lua",
+        "active": true
+      }
+    },
+    {
+      "name": "Wave_Director",
+      "position": [
+        0.0,
+        3.0,
+        0.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        0.4,
+        0.4,
+        0.4
+      ],
+      "mesh": {
+        "assetPath": "",
+        "baseColor": [
+          1.0,
+          0.8,
+          0.2,
+          1.0
+        ]
+      },
+      "script": {
+        "path": "Sandbox/ArenaWaveShooter/wave_spawner.lua",
+        "active": true
+      }
+    }
+  ]
+}

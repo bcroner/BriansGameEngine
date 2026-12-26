@@ -62,6 +62,7 @@ add_library(BriansEngineCore STATIC
     Engine/Scripting/CSharpHost.cpp
     Engine/Scripting/AIBridgeServer.cpp
     Engine/Serialization/SceneSerializer.cpp
+    Engine/Serialization/PrefabSystem.cpp
     Engine/Serialization/GLBAssetLoader.cpp
     Engine/Renderer/ViewportRenderer.cpp
     Engine/Physics/PhysicsWorld.cpp

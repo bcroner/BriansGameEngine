@@ -1,0 +1,43 @@
+{
+  "name": "Plasma_Beacon",
+  "transform": {
+    "rotation": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "scale": [
+      0.7,
+      1.8,
+      0.7
+    ]
+  },
+  "mesh": {
+    "assetPath": "",
+    "baseColor": [
+      0.15,
+      0.85,
+      1.0,
+      1.0
+    ],
+    "metallic": 0.9,
+    "roughness": 0.15
+  },
+  "light": {
+    "type": 0,
+    "color": [
+      0.15,
+      0.85,
+      1.0
+    ],
+    "intensity": 7.5,
+    "range": 16.0
+  },
+  "particles": {
+    "preset": 0,
+    "rate": 40.0,
+    "lifetime": 1.1,
+    "speed": 2.2,
+    "size": 16.0
+  }
+}

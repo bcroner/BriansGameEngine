@@ -12,6 +12,7 @@ namespace fs = std::filesystem;
 #include "ECS/Scene.hpp"
 #include "ECS/Components.hpp"
 #include "Serialization/SceneSerializer.hpp"
+#include "Serialization/PrefabSystem.hpp"
 #include "Serialization/GLBAssetLoader.hpp"
 #include "Scripting/ScriptEngine.hpp"
 #include "Scripting/CSharpHost.hpp"
@@ -133,6 +134,22 @@ int main() {
                     BGE::SceneSerializer s(activeScene);
                     if (s.DeserializeFromJSON("scene.bge.json")) consoleLogs.push_back("[Serializer] Loaded scene.bge.json");
                 }
+                if (ImGui::MenuItem("Load Arena Wave Shooter Template")) {
+                    BGE::SceneSerializer s(activeScene);
+                    if (s.DeserializeFromJSON("Sandbox/ArenaWaveShooter/arena_wave_shooter.bge.json")) {
+                        BGE::PrefabSystem::InstantiatePrefab(activeScene, "Sandbox/ArenaWaveShooter/Prefabs/PlasmaBeacon.prefab.json", {-3.5f, 0.9f, -3.5f});
+                        BGE::PrefabSystem::InstantiatePrefab(activeScene, "Sandbox/ArenaWaveShooter/Prefabs/EnemyDrone.prefab.json", {4.5f, 0.5f, -4.0f});
+                        consoleLogs.push_back("[StarterTemplate] Loaded Arena Wave Shooter + Prefabs!");
+                    }
+                }
+                if (ImGui::MenuItem("Export WebAssembly / WebGL2 Build (WebBuild/)")) {
+                    fs::create_directories("WebBuild");
+                    BGE::SceneSerializer s(activeScene);
+                    s.SerializeToJSON("WebBuild/scene.bge.json");
+                    fs::copy_file("Web/shell.html", "WebBuild/index.html", fs::copy_options::overwrite_existing);
+                    int rc = std::system("bash Web/build_web.sh");
+                    consoleLogs.push_back(rc == 0 ? "[WebExport] Compiled WebBuild/index.html + .wasm!" : "[WebExport] Packaged WebBuild/ (install emcc via brew install emscripten to compile .wasm)");
+                }
                 if (ImGui::MenuItem("Export Standalone Build (ExportedGame/)")) {
                     fs::create_directories("ExportedGame");
                     BGE::SceneSerializer s(activeScene);
@@ -184,6 +201,13 @@ int main() {
                 auto& tag = reg.get<BGE::TagComponent>(selectedEntity).Tag;
                 char buf[256]; snprintf(buf, sizeof(buf), "%s", tag.c_str());
                 if (ImGui::InputText("Name", buf, sizeof(buf))) tag = buf;
+
+                if (ImGui::Button("Save Entity as .prefab.json")) {
+                    std::string pName = "Sandbox/ArenaWaveShooter/Prefabs/" + tag + ".prefab.json";
+                    if (BGE::PrefabSystem::SaveEntityAsPrefab(activeScene, selectedEntity, pName))
+                        consoleLogs.push_back("[Prefab] Saved " + pName);
+                }
+                ImGui::Separator();
 
                 if (reg.all_of<BGE::TransformComponent>(selectedEntity)) {
                     auto& tc = reg.get<BGE::TransformComponent>(selectedEntity);
@@ -402,6 +426,9 @@ int main() {
                             auto& cs = activeScene.Registry().get_or_emplace<BGE::CSharpScriptComponent>(selectedEntity);
                             cs.AssemblyPath = fullPath; cs.Active = true;
                             consoleLogs.push_back("[AssetBrowser] Attached C# DLL: " + name);
+                        } else if (name.ends_with(".prefab.json")) {
+                            auto pe = BGE::PrefabSystem::InstantiatePrefab(activeScene, fullPath, {0.0f, 1.2f, 0.0f});
+                            if (pe != entt::null) { selectedEntity = pe; consoleLogs.push_back("[Prefab] Spawned " + name); }
                         } else if (name.ends_with(".bge.json")) {
                             BGE::SceneSerializer s(activeScene);
                             if (s.DeserializeFromJSON(fullPath)) consoleLogs.push_back("[AssetBrowser] Loaded scene: " + name);
