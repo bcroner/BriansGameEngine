@@ -53,6 +53,7 @@ endif()
 
 add_library(BriansEngineCore STATIC
     Engine/ECS/Scene.cpp
+    Engine/Physics/PhysicsWorld.cpp
     Engine/Scripting/ScriptEngine.cpp
     Engine/Scripting/CSharpHost.cpp
     Engine/Scripting/AIBridgeServer.cpp
@@ -78,3 +79,6 @@ endif()
 
 add_executable(BriansGameEditor Editor/main.cpp)
 target_link_libraries(BriansGameEditor PRIVATE BriansEngineCore imgui_lib)
+
+add_executable(BriansGamePlayer Runtime/main.cpp)
+target_link_libraries(BriansGamePlayer PRIVATE BriansEngineCore glfw)

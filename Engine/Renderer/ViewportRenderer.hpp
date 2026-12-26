@@ -19,6 +19,7 @@ public:
     void UploadMeshForEntity(uint32_t entityKey, const MeshData& data);
 
     uint32_t GetColorAttachment() const { return m_ColorTex; }
+    uint32_t GetFramebufferID() const { return m_FBO; }
     glm::mat4 GetViewMatrix() const;
     glm::mat4 GetProjectionMatrix() const;
 
@@ -31,10 +32,11 @@ private:
 
     uint32_t CreateGLTexture(const EmbeddedTexture& tex);
     uint32_t m_FBO = 0, m_ColorTex = 0, m_DepthRBO = 0;
+    uint32_t m_ShadowFBO = 0, m_ShadowDepthTex = 0;
     uint32_t m_Width = 1280, m_Height = 720;
-    uint32_t m_Shader = 0, m_GridShader = 0;
+    uint32_t m_Shader = 0, m_GridShader = 0, m_ShadowShader = 0, m_SkyShader = 0;
     GPUMesh m_CubeMesh;
-    uint32_t m_GridVAO = 0;
+    uint32_t m_GridVAO = 0, m_SkyVAO = 0;
     std::unordered_map<uint32_t, GPUMesh> m_EntityMeshes;
     glm::vec3 m_CamPos{0.0f, 3.0f, 8.0f};
     float m_Yaw = -90.0f, m_Pitch = -18.0f;

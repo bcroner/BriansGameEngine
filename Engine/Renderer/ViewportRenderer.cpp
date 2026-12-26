@@ -5,29 +5,83 @@
 #include <glm/gtc/type_ptr.hpp>
 
 namespace {
+const char* kShadowVS = R"(
+#version 330 core
+layout (location = 0) in vec3 aPos;
+uniform mat4 uLightSpaceMVP;
+void main() { gl_Position = uLightSpaceMVP * vec4(aPos, 1.0); }
+)";
+const char* kShadowFS = R"(#version 330 core
+void main() {}
+)";
+
+const char* kSkyVS = R"(
+#version 330 core
+layout (location = 0) in vec3 aPos;
+uniform mat4 uInvVP;
+out vec3 vRayDir;
+void main() {
+    vec4 farPos = uInvVP * vec4(aPos.xy, 1.0, 1.0);
+    vRayDir = farPos.xyz / farPos.w;
+    gl_Position = vec4(aPos.xy, 0.9999, 1.0);
+}
+)";
+const char* kSkyFS = R"(
+#version 330 core
+in vec3 vRayDir;
+out vec4 FragColor;
+void main() {
+    vec3 d = normalize(vRayDir);
+    float h = clamp(d.y * 0.5 + 0.5, 0.0, 1.0);
+    vec3 horizon = vec3(0.45, 0.56, 0.70);
+    vec3 zenith  = vec3(0.11, 0.21, 0.38);
+    vec3 ground  = vec3(0.12, 0.13, 0.15);
+    vec3 sky = mix(horizon, zenith, pow(clamp(d.y, 0.0, 1.0), 0.65));
+    vec3 col = (d.y >= 0.0) ? sky : mix(horizon, ground, pow(clamp(-d.y * 4.0, 0.0, 1.0), 0.6));
+    vec3 sunDir = normalize(vec3(0.6, 1.0, 0.4));
+    float sun = pow(max(dot(d, sunDir), 0.0), 256.0);
+    col += vec3(1.0, 0.95, 0.85) * sun * 1.4;
+    FragColor = vec4(col, 1.0);
+}
+)";
+
 const char* kPBRVS = R"(
 #version 330 core
 layout (location = 0) in vec3 aPos;
 layout (location = 1) in vec3 aNormal;
 layout (location = 2) in vec2 aUV;
-uniform mat4 uMVP;
-uniform mat4 uModel;
-out vec3 vWorldPos; out vec3 vNormal; out vec2 vUV;
+uniform mat4 uMVP; uniform mat4 uModel; uniform mat4 uLightSpace;
+out vec3 vWorldPos; out vec3 vNormal; out vec2 vUV; out vec4 vLightSpacePos;
 void main() {
-    vWorldPos = vec3(uModel * vec4(aPos, 1.0));
+    vec4 wp = uModel * vec4(aPos, 1.0);
+    vWorldPos = wp.xyz;
     vNormal = mat3(transpose(inverse(uModel))) * aNormal;
     vUV = aUV;
+    vLightSpacePos = uLightSpace * wp;
     gl_Position = uMVP * vec4(aPos, 1.0);
 }
 )";
 
 const char* kPBRFS = R"(
 #version 330 core
-in vec3 vWorldPos; in vec3 vNormal; in vec2 vUV;
+in vec3 vWorldPos; in vec3 vNormal; in vec2 vUV; in vec4 vLightSpacePos;
 uniform vec4 uColor; uniform float uMetallic; uniform float uRoughness; uniform vec3 uCamPos;
-uniform sampler2D uAlbedoMap; uniform sampler2D uNormalMap;
+uniform sampler2D uAlbedoMap; uniform sampler2D uNormalMap; uniform sampler2D uShadowMap;
 uniform int uHasAlbedo; uniform int uHasNormal;
 out vec4 FragColor;
+
+float CalcShadow(vec4 lsPos, vec3 N, vec3 L) {
+    vec3 proj = lsPos.xyz / lsPos.w * 0.5 + 0.5;
+    if (proj.z > 1.0 || proj.x < 0.0 || proj.x > 1.0 || proj.y < 0.0 || proj.y > 1.0) return 0.0;
+    float bias = max(0.004 * (1.0 - dot(N, L)), 0.001);
+    float shadow = 0.0;
+    vec2 texel = 1.0 / textureSize(uShadowMap, 0);
+    for (int x = -1; x <= 1; ++x)
+        for (int y = -1; y <= 1; ++y)
+            shadow += (proj.z - bias > texture(uShadowMap, proj.xy + vec2(x, y) * texel).r) ? 1.0 : 0.0;
+    return shadow / 9.0;
+}
+
 void main() {
     vec3 albedo = uColor.rgb;
     if (uHasAlbedo == 1) albedo *= texture(uAlbedoMap, vUV).rgb;
@@ -37,10 +91,12 @@ void main() {
     vec3 V = normalize(uCamPos - vWorldPos);
     vec3 L = normalize(vec3(0.6, 1.0, 0.4));
     vec3 H = normalize(V + L);
-    float diff = max(dot(N, L), 0.18);
+    float shadow = CalcShadow(vLightSpacePos, N, L);
+    float diff = max(dot(N, L), 0.0) * (1.0 - shadow * 0.75);
     float shininess = mix(128.0, 8.0, clamp(uRoughness, 0.05, 1.0));
-    float spec = pow(max(dot(N, H), 0.0), shininess) * mix(0.25, 1.0, uMetallic);
-    FragColor = vec4(albedo * diff + vec3(1.0, 0.98, 0.95) * spec, uColor.a);
+    float spec = pow(max(dot(N, H), 0.0), shininess) * mix(0.25, 1.0, uMetallic) * (1.0 - shadow);
+    vec3 ambient = albedo * 0.24;
+    FragColor = vec4(ambient + albedo * diff + vec3(1.0, 0.98, 0.95) * spec, uColor.a);
 }
 )";
 
@@ -51,16 +107,14 @@ uniform mat4 uVP;
 out vec3 vPos;
 void main() { vPos = aPos; gl_Position = uVP * vec4(aPos, 1.0); }
 )";
-
 const char* kGridFS = R"(
 #version 330 core
-in vec3 vPos;
-out vec4 FragColor;
+in vec3 vPos; out vec4 FragColor;
 void main() {
     vec2 grid = abs(fract(vPos.xz - 0.5) - 0.5) / fwidth(vPos.xz);
     float alpha = 1.0 - min(min(grid.x, grid.y), 1.0);
     float fade = max(0.0, 1.0 - length(vPos.xz) / 30.0);
-    FragColor = vec4(0.45, 0.48, 0.52, alpha * 0.5 * fade);
+    FragColor = vec4(0.65, 0.70, 0.78, alpha * 0.45 * fade);
 }
 )";
 
@@ -78,6 +132,30 @@ namespace BGE {
 ViewportRenderer::ViewportRenderer() {
     m_Shader = CompileProg(kPBRVS, kPBRFS);
     m_GridShader = CompileProg(kGridVS, kGridFS);
+    m_ShadowShader = CompileProg(kShadowVS, kShadowFS);
+    m_SkyShader = CompileProg(kSkyVS, kSkyFS);
+
+    glGenFramebuffers(1, &m_ShadowFBO);
+    glGenTextures(1, &m_ShadowDepthTex);
+    glBindTexture(GL_TEXTURE_2D, m_ShadowDepthTex);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT, 2048, 2048, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_BORDER);
+    float border[] = {1.0f, 1.0f, 1.0f, 1.0f};
+    glTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR, border);
+    glBindFramebuffer(GL_FRAMEBUFFER, m_ShadowFBO);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, m_ShadowDepthTex, 0);
+    glDrawBuffer(GL_NONE); glReadBuffer(GL_NONE);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+
+    float skyVerts[] = { -1,-1,0, 1,-1,0, 1,1,0, -1,-1,0, 1,1,0, -1,1,0 };
+    uint32_t skyVBO; glGenVertexArrays(1, &m_SkyVAO); glGenBuffers(1, &skyVBO);
+    glBindVertexArray(m_SkyVAO); glBindBuffer(GL_ARRAY_BUFFER, skyVBO);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(skyVerts), skyVerts, GL_STATIC_DRAW);
+    glEnableVertexAttribArray(0); glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 0, nullptr);
+
     float cubeVerts[] = { -0.5f,-0.5f,-0.5f, 0.5f,-0.5f,-0.5f, 0.5f,0.5f,-0.5f, -0.5f,0.5f,-0.5f, -0.5f,-0.5f,0.5f, 0.5f,-0.5f,0.5f, 0.5f,0.5f,0.5f, -0.5f,0.5f,0.5f };
     float cubeNorms[24] = {0}, cubeUVs[16] = {0};
     uint32_t cubeIdx[] = { 0,1,2, 2,3,0, 4,5,6, 6,7,4, 0,4,7, 7,3,0, 1,5,6, 6,2,1, 3,2,6, 6,7,3, 0,1,5, 5,4,0 };
@@ -93,6 +171,7 @@ ViewportRenderer::ViewportRenderer() {
     uint32_t gridVBO; glGenVertexArrays(1, &m_GridVAO); glGenBuffers(1, &gridVBO);
     glBindVertexArray(m_GridVAO); glBindBuffer(GL_ARRAY_BUFFER, gridVBO); glBufferData(GL_ARRAY_BUFFER, sizeof(gridVerts), gridVerts, GL_STATIC_DRAW);
     glEnableVertexAttribArray(0); glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 0, nullptr);
+
     Resize(m_Width, m_Height);
 }
 
@@ -100,6 +179,8 @@ ViewportRenderer::~ViewportRenderer() {
     if (m_FBO) glDeleteFramebuffers(1, &m_FBO);
     if (m_ColorTex) glDeleteTextures(1, &m_ColorTex);
     if (m_DepthRBO) glDeleteRenderbuffers(1, &m_DepthRBO);
+    if (m_ShadowFBO) glDeleteFramebuffers(1, &m_ShadowFBO);
+    if (m_ShadowDepthTex) glDeleteTextures(1, &m_ShadowDepthTex);
 }
 
 uint32_t ViewportRenderer::CreateGLTexture(const EmbeddedTexture& tex) {
@@ -164,16 +245,45 @@ void ViewportRenderer::UploadMeshForEntity(uint32_t entityKey, const MeshData& d
 }
 
 void ViewportRenderer::Render(Scene& scene) {
-    glBindFramebuffer(GL_FRAMEBUFFER, m_FBO); glViewport(0, 0, m_Width, m_Height);
-    glEnable(GL_DEPTH_TEST); glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glClearColor(0.13f, 0.14f, 0.17f, 1.0f); glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-    glm::mat4 vp = GetProjectionMatrix() * GetViewMatrix();
-    glUseProgram(m_GridShader); glUniformMatrix4fv(glGetUniformLocation(m_GridShader, "uVP"), 1, GL_FALSE, glm::value_ptr(vp));
-    glBindVertexArray(m_GridVAO); glDrawArrays(GL_TRIANGLES, 0, 6);
+    glm::mat4 lightProj = glm::ortho(-18.0f, 18.0f, -18.0f, 18.0f, 1.0f, 50.0f);
+    glm::mat4 lightView = glm::lookAt(glm::vec3(9.0f, 15.0f, 6.0f), glm::vec3(0.0f), glm::vec3(0, 1, 0));
+    glm::mat4 lightSpace = lightProj * lightView;
 
-    glUseProgram(m_Shader); glUniform3fv(glGetUniformLocation(m_Shader, "uCamPos"), 1, glm::value_ptr(m_CamPos));
     std::lock_guard<std::mutex> lock(scene.Mutex());
     auto regView = scene.Registry().view<TransformComponent, MeshRendererComponent>();
+
+    glBindFramebuffer(GL_FRAMEBUFFER, m_ShadowFBO);
+    glViewport(0, 0, 2048, 2048);
+    glEnable(GL_DEPTH_TEST); glClear(GL_DEPTH_BUFFER_BIT);
+    glUseProgram(m_ShadowShader);
+    for (auto e : regView) {
+        glm::mat4 lsMVP = lightSpace * regView.get<TransformComponent>(e).GetTransform();
+        glUniformMatrix4fv(glGetUniformLocation(m_ShadowShader, "uLightSpaceMVP"), 1, GL_FALSE, glm::value_ptr(lsMVP));
+        uint32_t key = static_cast<uint32_t>(e);
+        const GPUMesh& gm = m_EntityMeshes.contains(key) ? m_EntityMeshes[key] : m_CubeMesh;
+        glBindVertexArray(gm.vao); glDrawElements(GL_TRIANGLES, gm.indexCount, GL_UNSIGNED_INT, nullptr);
+    }
+
+    glBindFramebuffer(GL_FRAMEBUFFER, m_FBO);
+    glViewport(0, 0, m_Width, m_Height);
+    glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+    glm::mat4 vp = GetProjectionMatrix() * GetViewMatrix();
+    glm::mat4 invVP = glm::inverse(vp);
+
+    glDepthMask(GL_FALSE);
+    glUseProgram(m_SkyShader);
+    glUniformMatrix4fv(glGetUniformLocation(m_SkyShader, "uInvVP"), 1, GL_FALSE, glm::value_ptr(invVP));
+    glBindVertexArray(m_SkyVAO); glDrawArrays(GL_TRIANGLES, 0, 6);
+    glDepthMask(GL_TRUE);
+
+    glUseProgram(m_Shader);
+    glUniform3fv(glGetUniformLocation(m_Shader, "uCamPos"), 1, glm::value_ptr(m_CamPos));
+    glUniformMatrix4fv(glGetUniformLocation(m_Shader, "uLightSpace"), 1, GL_FALSE, glm::value_ptr(lightSpace));
+    glActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_2D, m_ShadowDepthTex);
+    glUniform1i(glGetUniformLocation(m_Shader, "uShadowMap"), 2);
+
     for (auto e : regView) {
         const auto& tc = regView.get<TransformComponent>(e); const auto& mc = regView.get<MeshRendererComponent>(e);
         glm::mat4 model = tc.GetTransform(); glm::mat4 mvp = vp * model;
@@ -190,6 +300,9 @@ void ViewportRenderer::Render(Scene& scene) {
         if (gm.hasNormal) { glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, gm.normalTex); glUniform1i(glGetUniformLocation(m_Shader, "uNormalMap"), 1); }
         glBindVertexArray(gm.vao); glDrawElements(GL_TRIANGLES, gm.indexCount, GL_UNSIGNED_INT, nullptr);
     }
+
+    glUseProgram(m_GridShader); glUniformMatrix4fv(glGetUniformLocation(m_GridShader, "uVP"), 1, GL_FALSE, glm::value_ptr(vp));
+    glBindVertexArray(m_GridVAO); glDrawArrays(GL_TRIANGLES, 0, 6);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
 

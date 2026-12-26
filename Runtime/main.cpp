@@ -1,0 +1,78 @@
+#define GL_SILENCE_DEPRECATION
+#include <OpenGL/gl3.h>
+#include <GLFW/glfw3.h>
+#include <iostream>
+#include "ECS/Scene.hpp"
+#include "ECS/Components.hpp"
+#include "Serialization/SceneSerializer.hpp"
+#include "Serialization/GLBAssetLoader.hpp"
+#include "Scripting/ScriptEngine.hpp"
+#include "Scripting/CSharpHost.hpp"
+#include "Renderer/ViewportRenderer.hpp"
+#include "Physics/PhysicsWorld.hpp"
+
+int main(int argc, char** argv) {
+    if (!glfwInit()) return -1;
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
+    glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+#ifdef __APPLE__
+    glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GL_TRUE);
+#endif
+
+    GLFWwindow* window = glfwCreateWindow(1280, 720, "BriansGameEngine Player", nullptr, nullptr);
+    if (!window) { glfwTerminate(); return -1; }
+    glfwMakeContextCurrent(window);
+    glfwSwapInterval(1);
+
+    BGE::Scene activeScene("RuntimeScene");
+    BGE::ScriptEngine scriptEngine(activeScene);
+    BGE::CSharpHost csharpHost(activeScene);
+    BGE::ViewportRenderer renderer;
+    BGE::PhysicsWorld physicsWorld;
+
+    std::string sceneFile = (argc > 1) ? argv[1] : "scene.bge.json";
+    BGE::SceneSerializer serializer(activeScene);
+    if (serializer.DeserializeFromJSON(sceneFile)) {
+        auto view = activeScene.Registry().view<BGE::MeshRendererComponent>();
+        for (auto e : view) {
+            const auto& mc = view.get<BGE::MeshRendererComponent>(e);
+            if (!mc.AssetPath.empty()) {
+                auto mesh = BGE::GLBAssetLoader::LoadGLTFOrGLB(mc.AssetPath);
+                if (mesh.Valid) renderer.UploadMeshForEntity(static_cast<uint32_t>(e), mesh);
+            }
+        }
+    }
+
+    physicsWorld.OnPlayStart(activeScene);
+    double lastTime = glfwGetTime();
+
+    while (!glfwWindowShouldClose(window)) {
+        glfwPollEvents();
+        double now = glfwGetTime();
+        float dt = static_cast<float>(now - lastTime);
+        lastTime = now;
+
+        int w, h;
+        glfwGetFramebufferSize(window, &w, &h);
+        if (w > 0 && h > 0) renderer.Resize(static_cast<uint32_t>(w), static_cast<uint32_t>(h));
+
+        scriptEngine.Update(dt);
+        csharpHost.Update(dt);
+        physicsWorld.Step(activeScene, dt);
+        renderer.Render(activeScene);
+
+        // Blit FBO to default window framebuffer
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, renderer.GetFramebufferID());
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+        glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+
+        glfwSwapBuffers(window);
+    }
+
+    physicsWorld.OnPlayStop(activeScene);
+    glfwDestroyWindow(window);
+    glfwTerminate();
+    return 0;
+}
