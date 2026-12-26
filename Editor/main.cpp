@@ -18,6 +18,7 @@ namespace fs = std::filesystem;
 #include "Scripting/AIBridgeServer.hpp"
 #include "Renderer/ViewportRenderer.hpp"
 #include "Physics/PhysicsWorld.hpp"
+#include "Audio/AudioEngine.hpp"
 
 int main() {
     if (!glfwInit()) return -1;
@@ -47,6 +48,7 @@ int main() {
     BGE::AIBridgeServer aiBridge(activeScene, scriptEngine, 8090);
     BGE::ViewportRenderer viewportRenderer;
     BGE::PhysicsWorld physicsWorld;
+    BGE::AudioEngine audioEngine;
     aiBridge.Start();
 
     auto floorEnt = activeScene.CreateEntity("Ground_Floor");
@@ -61,6 +63,9 @@ int main() {
     activeScene.Registry().get<BGE::TransformComponent>(player).Position = {0.0f, 4.0f, 0.0f};
     activeScene.Registry().emplace<BGE::MeshRendererComponent>(player);
     activeScene.Registry().emplace<BGE::RigidBodyComponent>(player);
+    auto ptLight = activeScene.CreateEntity("Warm_PointLight");
+    activeScene.Registry().get<BGE::TransformComponent>(ptLight).Position = {2.2f, 2.5f, 2.0f};
+    activeScene.Registry().emplace<BGE::LightComponent>(ptLight);
 
     entt::entity selectedEntity = player;
     fs::path assetDir = fs::current_path();
@@ -84,9 +89,10 @@ int main() {
             scriptEngine.Update(dt);
             csharpHost.Update(dt);
             physicsWorld.Step(activeScene, dt);
+            audioEngine.Update(activeScene, viewportRenderer.GetCameraPosition(), viewportRenderer.GetCameraForward());
         }
 
-        viewportRenderer.Render(activeScene);
+        viewportRenderer.Render(activeScene, dt, isPlaying);
 
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplGlfw_NewFrame();
@@ -130,8 +136,8 @@ int main() {
             ImGui::Separator();
             if (ImGui::Button(isPlaying ? "Stop" : "Play")) {
                 isPlaying = !isPlaying;
-                if (isPlaying) physicsWorld.OnPlayStart(activeScene);
-                else physicsWorld.OnPlayStop(activeScene);
+                if (isPlaying) { physicsWorld.OnPlayStart(activeScene); audioEngine.OnPlayStart(activeScene); }
+                else { physicsWorld.OnPlayStop(activeScene); audioEngine.OnPlayStop(activeScene); }
             }
             ImGui::EndMainMenuBar();
         }
@@ -174,7 +180,8 @@ int main() {
                             auto mesh = BGE::GLBAssetLoader::LoadGLTFOrGLB(mc.AssetPath);
                             mc.Loaded = mesh.Valid; mc.BaseColor = mesh.BaseColorFactor;
                             mc.Metallic = mesh.MetallicFactor; mc.Roughness = mesh.RoughnessFactor;
-                            mc.HasAlbedoTex = mesh.AlbedoTexture.Valid; mc.HasNormalTex = mesh.NormalTexture.Valid;
+                            mc.HasAlbedoTex = mesh.AlbedoTexture.Valid; mc.HasNormalTex = mesh.NormalTexture.Valid; mc.HasSkin = mesh.Skeleton.HasSkin;
+                            if (mc.HasSkin) activeScene.Registry().get_or_emplace<BGE::AnimatorComponent>(selectedEntity);
                             if (mesh.Valid) viewportRenderer.UploadMeshForEntity(static_cast<uint32_t>(selectedEntity), mesh);
                             consoleLogs.push_back(mesh.Valid ? "[PBR] Loaded GLB + Embedded Textures" : "[PBR] Failed to load GLB");
                         }
@@ -204,6 +211,41 @@ int main() {
                     }
                 } else if (ImGui::Button("+ Add C# Script")) {
                     reg.emplace<BGE::CSharpScriptComponent>(selectedEntity);
+                }
+
+                if (reg.all_of<BGE::LightComponent>(selectedEntity)) {
+                    auto& lc = reg.get<BGE::LightComponent>(selectedEntity);
+                    if (ImGui::CollapsingHeader("Light (Point / Spot)", ImGuiTreeNodeFlags_DefaultOpen)) {
+                        int lt = static_cast<int>(lc.Type);
+                        if (ImGui::Combo("Light Type", &lt, "Point\0Spot\0")) lc.Type = static_cast<BGE::LightComponent::LightType>(lt);
+                        ImGui::ColorEdit3("Light Color", &lc.Color.r);
+                        ImGui::SliderFloat("Intensity", &lc.Intensity, 0.0f, 20.0f);
+                        ImGui::SliderFloat("Range", &lc.Range, 1.0f, 60.0f);
+                        if (lc.Type == BGE::LightComponent::LightType::Spot) {
+                            ImGui::SliderFloat("Inner Cone", &lc.InnerCutoffDeg, 1.0f, 60.0f);
+                            ImGui::SliderFloat("Outer Cone", &lc.OuterCutoffDeg, 5.0f, 85.0f);
+                        }
+                    }
+                } else if (ImGui::Button("+ Add Light")) { reg.emplace<BGE::LightComponent>(selectedEntity); }
+
+                if (reg.all_of<BGE::AudioSourceComponent>(selectedEntity)) {
+                    auto& ac = reg.get<BGE::AudioSourceComponent>(selectedEntity);
+                    if (ImGui::CollapsingHeader("3D Audio Source (miniaudio)", ImGuiTreeNodeFlags_DefaultOpen)) {
+                        char aBuf[512]; snprintf(aBuf, sizeof(aBuf), "%s", ac.AudioPath.c_str());
+                        if (ImGui::InputText("Audio File (.wav/.mp3)", aBuf, sizeof(aBuf))) ac.AudioPath = aBuf;
+                        ImGui::SliderFloat("Volume", &ac.Volume, 0.0f, 2.0f);
+                        ImGui::Checkbox("3D Spatialize", &ac.Spatialize3D);
+                        ImGui::Checkbox("Loop", &ac.Loop);
+                    }
+                } else if (ImGui::Button("+ Add Audio Source")) { reg.emplace<BGE::AudioSourceComponent>(selectedEntity); }
+
+                if (reg.all_of<BGE::AnimatorComponent>(selectedEntity)) {
+                    auto& an = reg.get<BGE::AnimatorComponent>(selectedEntity);
+                    if (ImGui::CollapsingHeader("Skeletal Animator", ImGuiTreeNodeFlags_DefaultOpen)) {
+                        ImGui::Checkbox("Playing", &an.Playing);
+                        ImGui::SliderFloat("Speed", &an.PlaybackSpeed, 0.0f, 3.0f);
+                        ImGui::SliderFloat("Timeline (s)", &an.CurrentTime, 0.0f, 10.0f);
+                    }
                 }
 
                 if (reg.all_of<BGE::RigidBodyComponent>(selectedEntity)) {

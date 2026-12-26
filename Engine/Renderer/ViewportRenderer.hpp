@@ -15,19 +15,22 @@ public:
     void Resize(uint32_t width, uint32_t height);
     void UpdateCamera(float deltaTime, bool hovered, bool rightMouseDown, float mouseDeltaX, float mouseDeltaY,
                       bool forward, bool back, bool left, bool right, bool up, bool down);
-    void Render(Scene& scene);
+    void Render(Scene& scene, float deltaTime = 0.0f, bool isPlaying = false);
     void UploadMeshForEntity(uint32_t entityKey, const MeshData& data);
 
     uint32_t GetColorAttachment() const { return m_ColorTex; }
     uint32_t GetFramebufferID() const { return m_FBO; }
+    glm::vec3 GetCameraPosition() const { return m_CamPos; }
+    glm::vec3 GetCameraForward() const;
     glm::mat4 GetViewMatrix() const;
     glm::mat4 GetProjectionMatrix() const;
 
 private:
     struct GPUMesh {
-        uint32_t vao = 0, vboPos = 0, vboNorm = 0, vboUV = 0, ebo = 0;
+        uint32_t vao = 0, vboPos = 0, vboNorm = 0, vboUV = 0, vboJoints = 0, vboWeights = 0, ebo = 0;
         uint32_t indexCount = 0, albedoTex = 0, normalTex = 0;
         bool hasAlbedo = false, hasNormal = false;
+        SkeletonData skeleton;
     };
 
     uint32_t CreateGLTexture(const EmbeddedTexture& tex);

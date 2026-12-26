@@ -54,6 +54,7 @@ endif()
 add_library(BriansEngineCore STATIC
     Engine/ECS/Scene.cpp
     Engine/Physics/PhysicsWorld.cpp
+    Engine/Audio/AudioEngine.cpp
     Engine/Scripting/ScriptEngine.cpp
     Engine/Scripting/CSharpHost.cpp
     Engine/Scripting/AIBridgeServer.cpp
@@ -61,8 +62,9 @@ add_library(BriansEngineCore STATIC
     Engine/Serialization/GLBAssetLoader.cpp
     Engine/Renderer/ViewportRenderer.cpp
     Engine/Physics/PhysicsWorld.cpp
+    Engine/Audio/AudioEngine.cpp
 )
-target_include_directories(BriansEngineCore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/Engine ${tinygltf_SOURCE_DIR})
+target_include_directories(BriansEngineCore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/Engine ${tinygltf_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty)
 target_link_libraries(BriansEngineCore PUBLIC
     EnTT::EnTT
     glm::glm

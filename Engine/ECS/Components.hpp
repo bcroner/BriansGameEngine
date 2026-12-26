@@ -32,6 +32,34 @@ struct MeshRendererComponent {
     bool Loaded = false;
     bool HasAlbedoTex = false;
     bool HasNormalTex = false;
+    bool HasSkin = false;
+};
+
+struct LightComponent {
+    enum class LightType { Point = 0, Spot = 1 };
+    LightType Type = LightType::Point;
+    glm::vec3 Color{1.0f, 0.92f, 0.78f};
+    float Intensity = 3.5f;
+    float Range = 14.0f;
+    float InnerCutoffDeg = 18.0f;
+    float OuterCutoffDeg = 28.0f;
+};
+
+struct AudioSourceComponent {
+    std::string AudioPath;
+    float Volume = 1.0f;
+    float MinDistance = 1.5f;
+    float MaxDistance = 25.0f;
+    bool Spatialize3D = true;
+    bool Loop = true;
+    bool PlayOnStart = true;
+    bool IsPlaying = false;
+};
+
+struct AnimatorComponent {
+    float PlaybackSpeed = 1.0f;
+    float CurrentTime = 0.0f;
+    bool Playing = true;
 };
 
 struct RigidBodyComponent {
@@ -43,11 +71,7 @@ struct RigidBodyComponent {
     bool Initialized = false;
 };
 
-struct ScriptComponent {
-    std::string ScriptPath;
-    bool Active = true;
-};
-
+struct ScriptComponent { std::string ScriptPath; bool Active = true; };
 struct CSharpScriptComponent {
     std::string AssemblyPath;
     std::string ClassName = "GameScripts.PlayerController";

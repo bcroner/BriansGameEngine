@@ -3,6 +3,7 @@
 #include <vector>
 #include <cstdint>
 #include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 namespace BGE {
 
@@ -12,16 +13,42 @@ struct EmbeddedTexture {
     bool Valid = false;
 };
 
+struct AnimKeyVec3 { float Time; glm::vec3 Value; };
+struct AnimKeyQuat { float Time; glm::quat Value; };
+
+struct JointChannel {
+    int JointIndex = -1;
+    std::vector<AnimKeyVec3> Translations;
+    std::vector<AnimKeyQuat> Rotations;
+};
+
+struct SkeletonData {
+    std::vector<int> JointNodes;
+    std::vector<int> ParentJoints;
+    std::vector<glm::mat4> InverseBindMatrices;
+    std::vector<glm::vec3> RestTranslations;
+    std::vector<glm::quat> RestRotations;
+    std::vector<glm::vec3> RestScales;
+    std::vector<JointChannel> Channels;
+    float Duration = 0.0f;
+    bool HasSkin = false;
+
+    std::vector<glm::mat4> EvaluateBoneMatrices(float timeSec) const;
+};
+
 struct MeshData {
     std::vector<float> Positions;
     std::vector<float> Normals;
     std::vector<float> UVs;
+    std::vector<uint16_t> Joints;
+    std::vector<float> Weights;
     std::vector<uint32_t> Indices;
     glm::vec4 BaseColorFactor{1.0f};
     float MetallicFactor = 0.2f;
     float RoughnessFactor = 0.5f;
     EmbeddedTexture AlbedoTexture;
     EmbeddedTexture NormalTexture;
+    SkeletonData Skeleton;
     bool Valid = false;
 };
 
