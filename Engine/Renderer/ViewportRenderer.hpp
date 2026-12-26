@@ -19,6 +19,8 @@ public:
     void UploadMeshForEntity(uint32_t entityKey, const MeshData& data);
 
     uint32_t GetColorAttachment() const { return m_ColorTex; }
+    glm::mat4 GetViewMatrix() const;
+    glm::mat4 GetProjectionMatrix() const;
     uint32_t GetWidth() const { return m_Width; }
     uint32_t GetHeight() const { return m_Height; }
 

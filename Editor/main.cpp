@@ -1,6 +1,8 @@
 #include "imgui.h"
 #include "imgui_impl_glfw.h"
 #include "imgui_impl_opengl3.h"
+#include "ImGuizmo.h"
+#include <glm/gtc/type_ptr.hpp>
 #include <GLFW/glfw3.h>
 #include <iostream>
 #include <vector>
@@ -52,6 +54,7 @@ int main() {
     activeScene.Registry().emplace<BGE::MeshRendererComponent>(player);
 
     entt::entity selectedEntity = player;
+    ImGuizmo::OPERATION gizmoOp = ImGuizmo::TRANSLATE;
     bool isPlaying = false;
     std::vector<std::string> consoleLogs = {
         "[BGE] Engine Initialized (C++20 / EnTT / Lua 5.4)",
@@ -73,6 +76,7 @@ int main() {
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
+        ImGuizmo::BeginFrame();
 
         ImGui::DockSpaceOverViewport(0, ImGui::GetMainViewport());
 
@@ -97,6 +101,10 @@ int main() {
                 }
                 ImGui::EndMenu();
             }
+            ImGui::Separator();
+            if (ImGui::RadioButton("Move (W)", gizmoOp == ImGuizmo::TRANSLATE)) gizmoOp = ImGuizmo::TRANSLATE;
+            if (ImGui::RadioButton("Rotate (E)", gizmoOp == ImGuizmo::ROTATE)) gizmoOp = ImGuizmo::ROTATE;
+            if (ImGui::RadioButton("Scale (R)", gizmoOp == ImGuizmo::SCALE)) gizmoOp = ImGuizmo::SCALE;
             ImGui::Separator();
             if (ImGui::Button(isPlaying ? "Stop" : "Play")) {
                 isPlaying = !isPlaying;
@@ -180,6 +188,7 @@ int main() {
         ImGui::End();
 
         ImGui::Begin("3D Viewport");
+        ImVec2 vpPos = ImGui::GetCursorScreenPos();
         ImVec2 avail = ImGui::GetContentRegionAvail();
         ImGui::Text("Viewport Resolution: %.0fx%.0f | REST API: localhost:8090", avail.x, avail.y);
         ImGui::End();

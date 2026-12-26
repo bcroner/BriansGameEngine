@@ -235,4 +235,18 @@ void ViewportRenderer::Render(Scene& scene) {
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
 
+
+glm::mat4 ViewportRenderer::GetViewMatrix() const {
+    glm::vec3 front = glm::normalize(glm::vec3(
+        cos(glm::radians(m_Yaw)) * cos(glm::radians(m_Pitch)),
+        sin(glm::radians(m_Pitch)),
+        sin(glm::radians(m_Yaw)) * cos(glm::radians(m_Pitch))
+    ));
+    return glm::lookAt(m_CamPos, m_CamPos + front, glm::vec3(0, 1, 0));
+}
+
+glm::mat4 ViewportRenderer::GetProjectionMatrix() const {
+    return glm::perspective(glm::radians(60.0f), static_cast<float>(m_Width) / m_Height, 0.1f, 200.0f);
+}
+
 } // namespace BGE
