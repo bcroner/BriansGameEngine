@@ -19,6 +19,8 @@ namespace fs = std::filesystem;
 #include "Renderer/ViewportRenderer.hpp"
 #include "Physics/PhysicsWorld.hpp"
 #include "Audio/AudioEngine.hpp"
+#include "World/TerrainSystem.hpp"
+#include <httplib.h>
 
 int main() {
     if (!glfwInit()) return -1;
@@ -49,6 +51,10 @@ int main() {
     BGE::ViewportRenderer viewportRenderer;
     BGE::PhysicsWorld physicsWorld;
     BGE::AudioEngine audioEngine;
+    BGE::TerrainSystem terrainSystem(64, 40.0f);
+    char aiPromptBuf[512] = "spawn 3 neon lights";
+    float brushRadius = 3.5f, brushStrength = 0.25f;
+    bool sculptMode = false;
     aiBridge.Start();
 
     auto floorEnt = activeScene.CreateEntity("Ground_Floor");
@@ -92,7 +98,7 @@ int main() {
             audioEngine.Update(activeScene, viewportRenderer.GetCameraPosition(), viewportRenderer.GetCameraForward());
         }
 
-        viewportRenderer.Render(activeScene, dt, isPlaying);
+        viewportRenderer.Render(activeScene, dt, isPlaying, &terrainSystem);
 
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplGlfw_NewFrame();
@@ -283,6 +289,23 @@ int main() {
             ImGui::IsKeyDown(ImGuiKey_E), ImGui::IsKeyDown(ImGuiKey_Q)
         );
         ImGui::Image((ImTextureID)(intptr_t)viewportRenderer.GetColorAttachment(), avail, ImVec2(0, 1), ImVec2(1, 0));
+        if (sculptMode && hovered && ImGui::IsMouseDown(ImGuiMouseButton_Left) && !ImGuizmo::IsUsing()) {
+            ImVec2 mp = ImGui::GetMousePos();
+            float nx = ((mp.x - vpPos.x) / avail.x) * 2.0f - 1.0f;
+            float ny = 1.0f - ((mp.y - vpPos.y) / avail.y) * 2.0f;
+            glm::mat4 invVP = glm::inverse(viewportRenderer.GetProjectionMatrix() * viewportRenderer.GetViewMatrix());
+            glm::vec4 nearW = invVP * glm::vec4(nx, ny, -1.0f, 1.0f); nearW /= nearW.w;
+            glm::vec4 farW  = invVP * glm::vec4(nx, ny,  1.0f, 1.0f); farW  /= farW.w;
+            glm::vec3 rd = glm::normalize(glm::vec3(farW - nearW));
+            if (std::abs(rd.y) > 0.001f) {
+                float tHit = -nearW.y / rd.y;
+                if (tHit > 0.0f) {
+                    glm::vec3 hit = glm::vec3(nearW) + rd * tHit;
+                    float dir = ImGui::GetIO().KeyShift ? -1.0f : 1.0f;
+                    terrainSystem.Sculpt(hit, brushRadius, brushStrength * dir * dt * 8.0f);
+                }
+            }
+        }
         {
             std::lock_guard<std::mutex> lock(activeScene.Mutex());
             auto& reg = activeScene.Registry();
@@ -344,6 +367,43 @@ int main() {
                         }
                     }
                 }
+            }
+        }
+        ImGui::End();
+
+        ImGui::Begin("AI Scene Generator");
+        {
+            ImGui::InputText("##AIPrompt", aiPromptBuf, sizeof(aiPromptBuf));
+            ImGui::SameLine();
+            if (ImGui::Button("Generate Scene") || (ImGui::IsItemFocused() && ImGui::IsKeyPressed(ImGuiKey_Enter))) {
+                httplib::Client cli("127.0.0.1", 8090);
+                std::string payload = std::string("{\"prompt\":\"") + aiPromptBuf + "\"}";
+                if (auto res = cli.Post("/api/ai/prompt", payload, "application/json")) {
+                    consoleLogs.push_back("[AI Generator] " + res->body);
+                }
+            }
+            ImGui::TextDisabled("Try: 'spawn 3 neon lights', 'build metallic tower', or 'lua:print(123)'");
+        }
+        ImGui::End();
+
+        ImGui::Begin("Terrain & Post-FX");
+        {
+            if (ImGui::CollapsingHeader("Terrain & Foliage Brush", ImGuiTreeNodeFlags_DefaultOpen)) {
+                ImGui::Checkbox("Enable Terrain Sculpt (LMB=Raise, Shift+LMB=Lower)", &sculptMode);
+                ImGui::SliderFloat("Brush Radius", &brushRadius, 1.0f, 12.0f);
+                ImGui::SliderFloat("Brush Strength", &brushStrength, 0.05f, 1.5f);
+                if (ImGui::Button("Scatter 250 Grass/Foliage")) { terrainSystem.ScatterFoliage(250); consoleLogs.push_back("[Terrain] Scattered 250 foliage instances"); }
+                ImGui::SameLine();
+                if (ImGui::Button("Clear Foliage")) terrainSystem.ClearFoliage();
+            }
+            if (ImGui::CollapsingHeader("Post-Processing (HDR / ACES / FXAA)", ImGuiTreeNodeFlags_DefaultOpen)) {
+                auto& pp = viewportRenderer.PostProcess();
+                ImGui::Checkbox("HDR Bloom", &pp.EnableBloom);
+                ImGui::Checkbox("ACES Filmic Tone Mapping", &pp.EnableACES);
+                ImGui::Checkbox("FXAA Anti-Aliasing", &pp.EnableFXAA);
+                ImGui::SliderFloat("Exposure", &pp.Exposure, 0.2f, 3.0f);
+                ImGui::SliderFloat("Bloom Threshold", &pp.BloomThreshold, 0.2f, 3.0f);
+                ImGui::SliderFloat("Bloom Intensity", &pp.BloomIntensity, 0.0f, 1.5f);
             }
         }
         ImGui::End();
