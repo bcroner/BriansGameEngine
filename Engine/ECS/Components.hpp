@@ -7,9 +7,7 @@
 
 namespace BGE {
 
-struct TagComponent {
-    std::string Tag = "Entity";
-};
+struct TagComponent { std::string Tag = "Entity"; };
 
 struct TransformComponent {
     glm::vec3 Position{0.0f, 0.0f, 0.0f};
@@ -26,11 +24,14 @@ struct TransformComponent {
 
 struct MeshRendererComponent {
     std::string AssetPath;
-    glm::vec4 BaseColor{0.35f, 0.65f, 0.95f, 1.0f};
+    glm::vec4 BaseColor{0.85f, 0.85f, 0.90f, 1.0f};
+    float Metallic = 0.2f;
+    float Roughness = 0.5f;
     uint32_t VertexCount = 0;
     uint32_t IndexCount = 0;
-    uint32_t VAO = 0;
     bool Loaded = false;
+    bool HasAlbedoTex = false;
+    bool HasNormalTex = false;
 };
 
 struct RigidBodyComponent {
