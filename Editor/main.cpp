@@ -20,6 +20,8 @@ namespace fs = std::filesystem;
 #include "Physics/PhysicsWorld.hpp"
 #include "Audio/AudioEngine.hpp"
 #include "World/TerrainSystem.hpp"
+#include "FX/ParticleSystem.hpp"
+#include "AI/NavMeshSystem.hpp"
 #include <httplib.h>
 
 int main() {
@@ -52,6 +54,9 @@ int main() {
     BGE::PhysicsWorld physicsWorld;
     BGE::AudioEngine audioEngine;
     BGE::TerrainSystem terrainSystem(64, 40.0f);
+    BGE::ParticleSystem particleSystem;
+    BGE::NavMeshSystem navMeshSystem(32, 32.0f);
+    float fpsHistory[90] = {0}; int fpsOffset = 0;
     char aiPromptBuf[512] = "spawn 3 neon lights";
     float brushRadius = 3.5f, brushStrength = 0.25f;
     bool sculptMode = false;
@@ -72,6 +77,16 @@ int main() {
     auto ptLight = activeScene.CreateEntity("Warm_PointLight");
     activeScene.Registry().get<BGE::TransformComponent>(ptLight).Position = {2.2f, 2.5f, 2.0f};
     activeScene.Registry().emplace<BGE::LightComponent>(ptLight);
+
+    auto campfire = activeScene.CreateEntity("Campfire_Emitter");
+    activeScene.Registry().get<BGE::TransformComponent>(campfire).Position = {-2.5f, 0.2f, 1.5f};
+    activeScene.Registry().emplace<BGE::ParticleEmitterComponent>(campfire);
+
+    auto npc = activeScene.CreateEntity("Patrol_NPC");
+    activeScene.Registry().get<BGE::TransformComponent>(npc).Position = {4.0f, 0.5f, 4.0f};
+    auto& npcMc = activeScene.Registry().emplace<BGE::MeshRendererComponent>(npc);
+    npcMc.BaseColor = {0.2f, 0.85f, 0.45f, 1.0f};
+    activeScene.Registry().emplace<BGE::NavAgentComponent>(npc);
 
     entt::entity selectedEntity = player;
     fs::path assetDir = fs::current_path();
@@ -95,10 +110,12 @@ int main() {
             scriptEngine.Update(dt);
             csharpHost.Update(dt);
             physicsWorld.Step(activeScene, dt);
+            navMeshSystem.UpdateAgents(activeScene, dt);
             audioEngine.Update(activeScene, viewportRenderer.GetCameraPosition(), viewportRenderer.GetCameraForward());
         }
 
-        viewportRenderer.Render(activeScene, dt, isPlaying, &terrainSystem);
+        particleSystem.Update(activeScene, dt);
+        viewportRenderer.Render(activeScene, dt, isPlaying, &terrainSystem, &particleSystem);
 
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplGlfw_NewFrame();
@@ -254,6 +271,30 @@ int main() {
                     }
                 }
 
+                if (reg.all_of<BGE::ParticleEmitterComponent>(selectedEntity)) {
+                    auto& pe = reg.get<BGE::ParticleEmitterComponent>(selectedEntity);
+                    if (ImGui::CollapsingHeader("Particle Emitter", ImGuiTreeNodeFlags_DefaultOpen)) {
+                        int st = static_cast<int>(pe.Style);
+                        if (ImGui::Combo("Preset", &st, "Fire\0Smoke\0Sparks\0")) pe.Style = static_cast<BGE::ParticleEmitterComponent::Preset>(st);
+                        ImGui::SliderFloat("Emit Rate", &pe.EmitRate, 1.0f, 300.0f);
+                        ImGui::SliderFloat("Lifetime", &pe.Lifetime, 0.2f, 5.0f);
+                        ImGui::SliderFloat("Speed", &pe.Speed, 0.2f, 10.0f);
+                        ImGui::SliderFloat("Point Size", &pe.PointSize, 4.0f, 48.0f);
+                        ImGui::Checkbox("Active", &pe.Active);
+                    }
+                } else if (ImGui::Button("+ Add Particle Emitter")) { reg.emplace<BGE::ParticleEmitterComponent>(selectedEntity); }
+
+                if (reg.all_of<BGE::NavAgentComponent>(selectedEntity)) {
+                    auto& na = reg.get<BGE::NavAgentComponent>(selectedEntity);
+                    if (ImGui::CollapsingHeader("NavMesh Crowd Agent", ImGuiTreeNodeFlags_DefaultOpen)) {
+                        ImGui::DragFloat3("Target", &na.Target.x, 0.2f);
+                        ImGui::SliderFloat("Move Speed", &na.MoveSpeed, 0.5f, 10.0f);
+                        ImGui::SliderFloat("Avoidance Radius", &na.AvoidanceRadius, 0.2f, 4.0f);
+                        ImGui::Checkbox("Auto Patrol Waypoints", &na.AutoPatrol);
+                        if (ImGui::Button("Re-Bake NavMesh Obstacles")) navMeshSystem.BakeObstacles(activeScene);
+                    }
+                } else if (ImGui::Button("+ Add NavMesh Agent")) { reg.emplace<BGE::NavAgentComponent>(selectedEntity); }
+
                 if (reg.all_of<BGE::RigidBodyComponent>(selectedEntity)) {
                     auto& rb = reg.get<BGE::RigidBodyComponent>(selectedEntity);
                     if (ImGui::CollapsingHeader("Jolt RigidBody", ImGuiTreeNodeFlags_DefaultOpen)) {
@@ -405,6 +446,24 @@ int main() {
                 ImGui::SliderFloat("Bloom Threshold", &pp.BloomThreshold, 0.2f, 3.0f);
                 ImGui::SliderFloat("Bloom Intensity", &pp.BloomIntensity, 0.0f, 1.5f);
             }
+        }
+        ImGui::End();
+
+        ImGui::Begin("Profiler & Frame Debugger");
+        {
+            const auto& st = viewportRenderer.GetStats();
+            float fps = (dt > 0.0001f) ? (1.0f / dt) : 0.0f;
+            fpsHistory[fpsOffset] = fps;
+            fpsOffset = (fpsOffset + 1) % 90;
+            ImGui::Text("FPS: %.1f (%.2f ms/frame)", fps, dt * 1000.0f);
+            ImGui::PlotLines("##FPSPlot", fpsHistory, 90, fpsOffset, nullptr, 0.0f, 144.0f, ImVec2(-1, 48));
+            ImGui::Separator();
+            ImGui::Text("Draw Calls: %u | Active Particles: %u", st.DrawCalls, st.ActiveParticles);
+            ImGui::Text("Sky + Terrain Pass:  %.3f ms", st.SkyTerrainMs);
+            ImGui::Text("Multi-Light PBR Pass:%.3f ms", st.PBRPassMs);
+            ImGui::Text("Particle Pass:       %.3f ms", st.ParticlePassMs);
+            ImGui::Text("HDR Post-FX Pass:    %.3f ms", st.PostFXMs);
+            ImGui::Text("NavMesh Walkable Cells: %d", navMeshSystem.GetWalkableCellCount());
         }
         ImGui::End();
 

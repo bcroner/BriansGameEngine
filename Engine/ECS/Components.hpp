@@ -45,6 +45,27 @@ struct LightComponent {
     float OuterCutoffDeg = 28.0f;
 };
 
+struct ParticleEmitterComponent {
+    enum class Preset { Fire = 0, Smoke = 1, Sparks = 2 };
+    Preset Style = Preset::Fire;
+    float EmitRate = 45.0f;
+    float Lifetime = 1.4f;
+    float Speed = 2.4f;
+    float PointSize = 18.0f;
+    glm::vec4 StartColor{1.0f, 0.55f, 0.12f, 1.0f};
+    glm::vec4 EndColor{0.9f, 0.15f, 0.05f, 0.0f};
+    bool Active = true;
+    float Accumulator = 0.0f;
+};
+
+struct NavAgentComponent {
+    glm::vec3 Target{4.0f, 0.5f, 4.0f};
+    float MoveSpeed = 2.8f;
+    float AvoidanceRadius = 1.1f;
+    bool AutoPatrol = true;
+    int WaypointIndex = 0;
+};
+
 struct AudioSourceComponent {
     std::string AudioPath;
     float Volume = 1.0f;
@@ -56,12 +77,7 @@ struct AudioSourceComponent {
     bool IsPlaying = false;
 };
 
-struct AnimatorComponent {
-    float PlaybackSpeed = 1.0f;
-    float CurrentTime = 0.0f;
-    bool Playing = true;
-};
-
+struct AnimatorComponent { float PlaybackSpeed = 1.0f; float CurrentTime = 0.0f; bool Playing = true; };
 struct RigidBodyComponent {
     enum class BodyType { Static = 0, Dynamic = 1 };
     BodyType Type = BodyType::Dynamic;
@@ -70,12 +86,7 @@ struct RigidBodyComponent {
     uint32_t JoltBodyID = 0xFFFFFFFF;
     bool Initialized = false;
 };
-
 struct ScriptComponent { std::string ScriptPath; bool Active = true; };
-struct CSharpScriptComponent {
-    std::string AssemblyPath;
-    std::string ClassName = "GameScripts.PlayerController";
-    bool Active = true;
-};
+struct CSharpScriptComponent { std::string AssemblyPath; std::string ClassName = "GameScripts.PlayerController"; bool Active = true; };
 
 } // namespace BGE

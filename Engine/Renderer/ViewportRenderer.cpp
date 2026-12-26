@@ -4,18 +4,13 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include <algorithm>
+#include <chrono>
+
+using Clock = std::chrono::high_resolution_clock;
 
 namespace {
-const char* kShadowVS = R"(#version 330 core
-layout (location = 0) in vec3 aPos;
-uniform mat4 uLightSpaceMVP;
-void main() { gl_Position = uLightSpaceMVP * vec4(aPos, 1.0); })";
-const char* kShadowFS = R"(#version 330 core
-void main() {})";
-
 const char* kSkyVS = R"(#version 330 core
-layout (location = 0) in vec3 aPos;
-uniform mat4 uInvVP; out vec3 vRayDir;
+layout (location = 0) in vec3 aPos; uniform mat4 uInvVP; out vec3 vRayDir;
 void main() { vec4 f = uInvVP * vec4(aPos.xy, 1.0, 1.0); vRayDir = f.xyz / f.w; gl_Position = vec4(aPos.xy, 0.9999, 1.0); })";
 const char* kSkyFS = R"(#version 330 core
 in vec3 vRayDir; out vec4 FragColor;
@@ -27,80 +22,80 @@ void main() {
     FragColor = vec4(col, 1.0);
 })";
 
+const char* kParticleVS = R"(#version 330 core
+layout (location = 0) in vec3 aPos;
+layout (location = 1) in vec4 aCol;
+layout (location = 2) in float aSize;
+uniform mat4 uVP; out vec4 vCol;
+void main() {
+    vCol = aCol;
+    gl_Position = uVP * vec4(aPos, 1.0);
+    gl_PointSize = clamp(aSize * (8.0 / max(1.0, gl_Position.w)), 2.0, 64.0);
+})";
+const char* kParticleFS = R"(#version 330 core
+in vec4 vCol; out vec4 FragColor;
+void main() {
+    vec2 c = gl_PointCoord * 2.0 - 1.0;
+    float r2 = dot(c, c);
+    if (r2 > 1.0) discard;
+    float soft = exp(-r2 * 2.8);
+    FragColor = vec4(vCol.rgb, vCol.a * soft);
+})";
+
 const char* kPostVS = R"(#version 330 core
 layout (location = 0) in vec3 aPos; out vec2 vUV;
 void main() { vUV = aPos.xy * 0.5 + 0.5; gl_Position = vec4(aPos.xy, 0.0, 1.0); })";
-
 const char* kPostFS = R"(#version 330 core
 in vec2 vUV; out vec4 FragColor;
-uniform sampler2D uHDRTex;
-uniform int uEnableBloom; uniform int uEnableACES; uniform int uEnableFXAA;
+uniform sampler2D uHDRTex; uniform int uEnableBloom; uniform int uEnableACES; uniform int uEnableFXAA;
 uniform float uExposure; uniform float uBloomThresh; uniform float uBloomInt;
-
-vec3 ACESFilm(vec3 x) {
-    return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
-}
-
+vec3 ACESFilm(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
 void main() {
     vec2 texel = 1.0 / textureSize(uHDRTex, 0);
     vec3 hdr = texture(uHDRTex, vUV).rgb;
     if (uEnableFXAA == 1) {
-        vec3 n = texture(uHDRTex, vUV + vec2(0.0, texel.y)).rgb;
-        vec3 s = texture(uHDRTex, vUV - vec2(0.0, texel.y)).rgb;
-        vec3 e = texture(uHDRTex, vUV + vec2(texel.x, 0.0)).rgb;
-        vec3 w = texture(uHDRTex, vUV - vec2(texel.x, 0.0)).rgb;
+        vec3 n = texture(uHDRTex, vUV + vec2(0.0, texel.y)).rgb, s = texture(uHDRTex, vUV - vec2(0.0, texel.y)).rgb;
+        vec3 e = texture(uHDRTex, vUV + vec2(texel.x, 0.0)).rgb, w = texture(uHDRTex, vUV - vec2(texel.x, 0.0)).rgb;
         hdr = mix(hdr, 0.25 * (n + s + e + w), 0.35);
     }
     if (uEnableBloom == 1) {
         vec3 bloom = vec3(0.0);
-        for (int x = -2; x <= 2; ++x) {
-            for (int y = -2; y <= 2; ++y) {
-                vec3 c = texture(uHDRTex, vUV + vec2(x, y) * texel * 2.5).rgb;
-                float b = dot(c, vec3(0.2126, 0.7152, 0.0722));
-                if (b > uBloomThresh) bloom += c;
-            }
+        for (int x = -2; x <= 2; ++x) for (int y = -2; y <= 2; ++y) {
+            vec3 c = texture(uHDRTex, vUV + vec2(x, y) * texel * 2.5).rgb;
+            if (dot(c, vec3(0.2126, 0.7152, 0.0722)) > uBloomThresh) bloom += c;
         }
         hdr += (bloom / 25.0) * uBloomInt;
     }
     vec3 mapped = hdr * uExposure;
-    if (uEnableACES == 1) mapped = ACESFilm(mapped);
-    else mapped = mapped / (mapped + vec3(1.0));
+    mapped = (uEnableACES == 1) ? ACESFilm(mapped) : (mapped / (mapped + vec3(1.0)));
     FragColor = vec4(mapped, 1.0);
 })";
 
 const char* kTerrainVS = R"(#version 330 core
 layout (location = 0) in vec3 aPos; layout (location = 1) in vec3 aNorm; layout (location = 2) in vec2 aUV;
-uniform mat4 uVP; out vec3 vPos; out vec3 vNorm;
-void main() { vPos = aPos; vNorm = aNorm; gl_Position = uVP * vec4(aPos, 1.0); })";
+uniform mat4 uVP; out vec3 vNorm;
+void main() { vNorm = aNorm; gl_Position = uVP * vec4(aPos, 1.0); })";
 const char* kTerrainFS = R"(#version 330 core
-in vec3 vPos; in vec3 vNorm; out vec4 FragColor;
+in vec3 vNorm; out vec4 FragColor;
 void main() {
     float diff = max(dot(normalize(vNorm), normalize(vec3(0.6, 1.0, 0.4))), 0.25);
-    vec3 grass = vec3(0.22, 0.42, 0.20);
-    vec3 rock  = vec3(0.38, 0.36, 0.34);
     float slope = 1.0 - clamp(normalize(vNorm).y, 0.0, 1.0);
-    vec3 col = mix(grass, rock, smoothstep(0.15, 0.55, slope));
-    FragColor = vec4(col * diff, 1.0);
+    FragColor = vec4(mix(vec3(0.22, 0.42, 0.20), vec3(0.38, 0.36, 0.34), smoothstep(0.15, 0.55, slope)) * diff, 1.0);
 })";
 
 const char* kFoliageVS = R"(#version 330 core
 layout (location = 0) in vec3 aPos; layout (location = 3) in mat4 aInstModel;
-uniform mat4 uVP; uniform float uTime; out float vHeight;
-void main() {
-    vHeight = aPos.y + 0.5;
-    vec3 p = aPos;
-    p.x += sin(uTime * 2.5 + aInstModel[3][0]) * 0.08 * vHeight;
-    gl_Position = uVP * aInstModel * vec4(p, 1.0);
-})";
+uniform mat4 uVP; uniform float uTime; out float vH;
+void main() { vH = aPos.y + 0.5; vec3 p = aPos; p.x += sin(uTime * 2.5 + aInstModel[3][0]) * 0.08 * vH; gl_Position = uVP * aInstModel * vec4(p, 1.0); })";
 const char* kFoliageFS = R"(#version 330 core
-in float vHeight; out vec4 FragColor;
-void main() { FragColor = vec4(mix(vec3(0.14, 0.32, 0.12), vec3(0.36, 0.68, 0.24), vHeight), 1.0); })";
+in float vH; out vec4 FragColor;
+void main() { FragColor = vec4(mix(vec3(0.14, 0.32, 0.12), vec3(0.36, 0.68, 0.24), vH), 1.0); })";
 
 const char* kPBRVS = R"(#version 330 core
 layout (location = 0) in vec3 aPos; layout (location = 1) in vec3 aNormal; layout (location = 2) in vec2 aUV;
 layout (location = 3) in uvec4 aJoints; layout (location = 4) in vec4 aWeights;
-uniform mat4 uMVP; uniform mat4 uModel; uniform mat4 uLightSpace; uniform int uUseSkin; uniform mat4 uBones[64];
-out vec3 vWorldPos; out vec3 vNormal; out vec2 vUV; out vec4 vLightSpacePos;
+uniform mat4 uMVP; uniform mat4 uModel; uniform int uUseSkin; uniform mat4 uBones[64];
+out vec3 vWorldPos; out vec3 vNormal; out vec2 vUV;
 void main() {
     vec4 lp = vec4(aPos, 1.0); vec3 ln = aNormal;
     if (uUseSkin == 1) {
@@ -108,14 +103,13 @@ void main() {
         lp = sm * lp; ln = mat3(sm) * ln;
     }
     vec4 wp = uModel * lp; vWorldPos = wp.xyz; vNormal = mat3(transpose(inverse(uModel))) * ln;
-    vUV = aUV; vLightSpacePos = uLightSpace * wp; gl_Position = uMVP * lp;
+    vUV = aUV; gl_Position = uMVP * lp;
 })";
 
 const char* kPBRFS = R"(#version 330 core
-in vec3 vWorldPos; in vec3 vNormal; in vec2 vUV; in vec4 vLightSpacePos;
+in vec3 vWorldPos; in vec3 vNormal; in vec2 vUV;
 uniform vec4 uColor; uniform float uMetallic; uniform float uRoughness; uniform vec3 uCamPos;
-uniform sampler2D uAlbedoMap; uniform sampler2D uNormalMap; uniform sampler2D uShadowMap;
-uniform int uHasAlbedo; uniform int uHasNormal;
+uniform sampler2D uAlbedoMap; uniform sampler2D uNormalMap; uniform int uHasAlbedo; uniform int uHasNormal;
 uniform int uLightCount; uniform vec4 uLightPosType[8]; uniform vec4 uLightColorInt[8]; uniform vec4 uLightDirRange[8]; uniform vec2 uLightSpotCutoffs[8];
 out vec4 FragColor;
 void main() {
@@ -155,17 +149,20 @@ uint32_t CompileProg(const char* vsS, const char* fsS) {
 namespace BGE {
 
 ViewportRenderer::ViewportRenderer() {
-    m_Shader = CompileProg(kPBRVS, kPBRFS);
-    m_ShadowShader = CompileProg(kShadowVS, kShadowFS);
-    m_SkyShader = CompileProg(kSkyVS, kSkyFS);
-    m_PostShader = CompileProg(kPostVS, kPostFS);
-    m_TerrainShader = CompileProg(kTerrainVS, kTerrainFS);
-    m_FoliageShader = CompileProg(kFoliageVS, kFoliageFS);
+    m_Shader = CompileProg(kPBRVS, kPBRFS); m_SkyShader = CompileProg(kSkyVS, kSkyFS);
+    m_PostShader = CompileProg(kPostVS, kPostFS); m_TerrainShader = CompileProg(kTerrainVS, kTerrainFS);
+    m_FoliageShader = CompileProg(kFoliageVS, kFoliageFS); m_ParticleShader = CompileProg(kParticleVS, kParticleFS);
 
     float skyVerts[] = { -1,-1,0, 1,-1,0, 1,1,0, -1,-1,0, 1,1,0, -1,1,0 };
     uint32_t skyVBO; glGenVertexArrays(1, &m_SkyVAO); glGenBuffers(1, &skyVBO);
     glBindVertexArray(m_SkyVAO); glBindBuffer(GL_ARRAY_BUFFER, skyVBO); glBufferData(GL_ARRAY_BUFFER, sizeof(skyVerts), skyVerts, GL_STATIC_DRAW);
     glEnableVertexAttribArray(0); glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 0, nullptr);
+
+    glGenVertexArrays(1, &m_ParticleVAO); glGenBuffers(1, &m_ParticleVBO);
+    glBindVertexArray(m_ParticleVAO); glBindBuffer(GL_ARRAY_BUFFER, m_ParticleVBO);
+    glEnableVertexAttribArray(0); glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(ParticleVertex), (void*)0);
+    glEnableVertexAttribArray(1); glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, sizeof(ParticleVertex), (void*)sizeof(glm::vec3));
+    glEnableVertexAttribArray(2); glVertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, sizeof(ParticleVertex), (void*)(sizeof(glm::vec3) + sizeof(glm::vec4)));
 
     float cubeVerts[] = { -0.5f,-0.5f,-0.5f, 0.5f,-0.5f,-0.5f, 0.5f,0.5f,-0.5f, -0.5f,0.5f,-0.5f, -0.5f,-0.5f,0.5f, 0.5f,-0.5f,0.5f, 0.5f,0.5f,0.5f, -0.5f,0.5f,0.5f };
     float cubeNorms[24] = {0}, cubeUVs[16] = {0}, cubeWeights[32] = {0}; uint16_t cubeJoints[32] = {0};
@@ -181,16 +178,12 @@ ViewportRenderer::ViewportRenderer() {
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m_CubeMesh.ebo); glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(cubeIdx), cubeIdx, GL_STATIC_DRAW);
     m_CubeMesh.indexCount = 36;
 
-    float bladeVerts[] = { -0.15f, -0.5f, 0.0f,  0.15f, -0.5f, 0.0f,  0.0f, 0.5f, 0.0f };
+    float bladeVerts[] = { -0.15f,-0.5f,0.0f, 0.15f,-0.5f,0.0f, 0.0f,0.5f,0.0f };
     uint32_t bladeVBO; glGenVertexArrays(1, &m_FoliageVAO); glGenBuffers(1, &bladeVBO); glGenBuffers(1, &m_FoliageInstanceVBO);
     glBindVertexArray(m_FoliageVAO); glBindBuffer(GL_ARRAY_BUFFER, bladeVBO); glBufferData(GL_ARRAY_BUFFER, sizeof(bladeVerts), bladeVerts, GL_STATIC_DRAW);
     glEnableVertexAttribArray(0); glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 0, nullptr);
     glBindBuffer(GL_ARRAY_BUFFER, m_FoliageInstanceVBO);
-    for (int i = 0; i < 4; ++i) {
-        glEnableVertexAttribArray(3 + i);
-        glVertexAttribPointer(3 + i, 4, GL_FLOAT, GL_FALSE, sizeof(glm::mat4), (void*)(sizeof(glm::vec4) * i));
-        glVertexAttribDivisor(3 + i, 1);
-    }
+    for (int i = 0; i < 4; ++i) { glEnableVertexAttribArray(3 + i); glVertexAttribPointer(3 + i, 4, GL_FLOAT, GL_FALSE, sizeof(glm::mat4), (void*)(sizeof(glm::vec4) * i)); glVertexAttribDivisor(3 + i, 1); }
 
     glGenVertexArrays(1, &m_TerrainVAO); glGenBuffers(1, &m_TerrainVBO); glGenBuffers(1, &m_TerrainEBO);
     Resize(m_Width, m_Height);
@@ -212,17 +205,14 @@ void ViewportRenderer::Resize(uint32_t width, uint32_t height) {
     if (width == 0 || height == 0 || (m_HDRFBO && width == m_Width && height == m_Height)) return;
     m_Width = width; m_Height = height;
     if (m_HDRFBO) { glDeleteFramebuffers(1, &m_HDRFBO); glDeleteTextures(1, &m_HDRColorTex); glDeleteRenderbuffers(1, &m_HDRDepthRBO); glDeleteFramebuffers(1, &m_PostFBO); glDeleteTextures(1, &m_PostTex); }
-
     glGenFramebuffers(1, &m_HDRFBO); glBindFramebuffer(GL_FRAMEBUFFER, m_HDRFBO);
     glGenTextures(1, &m_HDRColorTex); glBindTexture(GL_TEXTURE_2D, m_HDRColorTex);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, m_Width, m_Height, 0, GL_RGBA, GL_FLOAT, nullptr);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_HDRColorTex, 0);
-
     glGenRenderbuffers(1, &m_HDRDepthRBO); glBindRenderbuffer(GL_RENDERBUFFER, m_HDRDepthRBO);
     glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, m_Width, m_Height);
     glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, m_HDRDepthRBO);
-
     glGenFramebuffers(1, &m_PostFBO); glBindFramebuffer(GL_FRAMEBUFFER, m_PostFBO);
     glGenTextures(1, &m_PostTex); glBindTexture(GL_TEXTURE_2D, m_PostTex);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, m_Width, m_Height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
@@ -264,23 +254,21 @@ void ViewportRenderer::UploadMeshForEntity(uint32_t entityKey, const MeshData& d
     m_EntityMeshes[entityKey] = std::move(gm);
 }
 
-void ViewportRenderer::Render(Scene& scene, float deltaTime, bool isPlaying, TerrainSystem* terrain) {
+void ViewportRenderer::Render(Scene& scene, float deltaTime, bool isPlaying, TerrainSystem* terrain, ParticleSystem* particles) {
     static float elapsed = 0.0f; elapsed += deltaTime;
+    m_Stats = {};
+    auto t0 = Clock::now();
+
     if (terrain && terrain->IsDirty()) {
         glBindVertexArray(m_TerrainVAO);
-        glBindBuffer(GL_ARRAY_BUFFER, m_TerrainVBO);
-        glBufferData(GL_ARRAY_BUFFER, terrain->GetVertices().size() * sizeof(float), terrain->GetVertices().data(), GL_DYNAMIC_DRAW);
+        glBindBuffer(GL_ARRAY_BUFFER, m_TerrainVBO); glBufferData(GL_ARRAY_BUFFER, terrain->GetVertices().size() * sizeof(float), terrain->GetVertices().data(), GL_DYNAMIC_DRAW);
         glEnableVertexAttribArray(0); glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 8 * sizeof(float), nullptr);
         glEnableVertexAttribArray(1); glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 8 * sizeof(float), (void*)(3 * sizeof(float)));
         glEnableVertexAttribArray(2); glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, 8 * sizeof(float), (void*)(6 * sizeof(float)));
-        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m_TerrainEBO);
-        glBufferData(GL_ELEMENT_ARRAY_BUFFER, terrain->GetIndices().size() * sizeof(uint32_t), terrain->GetIndices().data(), GL_DYNAMIC_DRAW);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m_TerrainEBO); glBufferData(GL_ELEMENT_ARRAY_BUFFER, terrain->GetIndices().size() * sizeof(uint32_t), terrain->GetIndices().data(), GL_DYNAMIC_DRAW);
         m_TerrainIndexCount = static_cast<uint32_t>(terrain->GetIndices().size());
-
-        const auto& mats = terrain->GetFoliageMatrices();
-        m_FoliageInstanceCount = static_cast<uint32_t>(mats.size());
-        glBindBuffer(GL_ARRAY_BUFFER, m_FoliageInstanceVBO);
-        glBufferData(GL_ARRAY_BUFFER, mats.size() * sizeof(glm::mat4), mats.data(), GL_DYNAMIC_DRAW);
+        const auto& mats = terrain->GetFoliageMatrices(); m_FoliageInstanceCount = static_cast<uint32_t>(mats.size());
+        glBindBuffer(GL_ARRAY_BUFFER, m_FoliageInstanceVBO); glBufferData(GL_ARRAY_BUFFER, mats.size() * sizeof(glm::mat4), mats.data(), GL_DYNAMIC_DRAW);
         terrain->ClearDirty();
     }
 
@@ -290,30 +278,28 @@ void ViewportRenderer::Render(Scene& scene, float deltaTime, bool isPlaying, Ter
 
     glDepthMask(GL_FALSE); glUseProgram(m_SkyShader);
     glUniformMatrix4fv(glGetUniformLocation(m_SkyShader, "uInvVP"), 1, GL_FALSE, glm::value_ptr(glm::inverse(vp)));
-    glBindVertexArray(m_SkyVAO); glDrawArrays(GL_TRIANGLES, 0, 6);
+    glBindVertexArray(m_SkyVAO); glDrawArrays(GL_TRIANGLES, 0, 6); m_Stats.DrawCalls++;
     glDepthMask(GL_TRUE);
 
     if (m_TerrainIndexCount > 0) {
-        glUseProgram(m_TerrainShader);
-        glUniformMatrix4fv(glGetUniformLocation(m_TerrainShader, "uVP"), 1, GL_FALSE, glm::value_ptr(vp));
-        glBindVertexArray(m_TerrainVAO); glDrawElements(GL_TRIANGLES, m_TerrainIndexCount, GL_UNSIGNED_INT, nullptr);
+        glUseProgram(m_TerrainShader); glUniformMatrix4fv(glGetUniformLocation(m_TerrainShader, "uVP"), 1, GL_FALSE, glm::value_ptr(vp));
+        glBindVertexArray(m_TerrainVAO); glDrawElements(GL_TRIANGLES, m_TerrainIndexCount, GL_UNSIGNED_INT, nullptr); m_Stats.DrawCalls++;
     }
     if (m_FoliageInstanceCount > 0) {
-        glUseProgram(m_FoliageShader);
-        glUniformMatrix4fv(glGetUniformLocation(m_FoliageShader, "uVP"), 1, GL_FALSE, glm::value_ptr(vp));
+        glUseProgram(m_FoliageShader); glUniformMatrix4fv(glGetUniformLocation(m_FoliageShader, "uVP"), 1, GL_FALSE, glm::value_ptr(vp));
         glUniform1f(glGetUniformLocation(m_FoliageShader, "uTime"), elapsed);
-        glBindVertexArray(m_FoliageVAO); glDrawArraysInstanced(GL_TRIANGLES, 0, 3, m_FoliageInstanceCount);
+        glBindVertexArray(m_FoliageVAO); glDrawArraysInstanced(GL_TRIANGLES, 0, 3, m_FoliageInstanceCount); m_Stats.DrawCalls++;
     }
+    auto t1 = Clock::now();
+    m_Stats.SkyTerrainMs = std::chrono::duration<float, std::milli>(t1 - t0).count();
 
     std::lock_guard<std::mutex> lock(scene.Mutex());
-    glUseProgram(m_Shader);
-    glUniform3fv(glGetUniformLocation(m_Shader, "uCamPos"), 1, glm::value_ptr(m_CamPos));
+    glUseProgram(m_Shader); glUniform3fv(glGetUniformLocation(m_Shader, "uCamPos"), 1, glm::value_ptr(m_CamPos));
     glm::vec4 lPosType[8], lColInt[8], lDirRange[8]; glm::vec2 lCutoffs[8]; int lCount = 0;
     for (auto le : scene.Registry().view<TransformComponent, LightComponent>()) {
         if (lCount >= 8) break;
         const auto& ltc = scene.Registry().get<TransformComponent>(le); const auto& lc = scene.Registry().get<LightComponent>(le);
-        lPosType[lCount] = glm::vec4(ltc.Position, static_cast<float>(lc.Type));
-        lColInt[lCount] = glm::vec4(lc.Color, lc.Intensity);
+        lPosType[lCount] = glm::vec4(ltc.Position, static_cast<float>(lc.Type)); lColInt[lCount] = glm::vec4(lc.Color, lc.Intensity);
         glm::mat4 rot = glm::rotate(glm::mat4(1.0f), glm::radians(ltc.Rotation.y), {0,1,0}) * glm::rotate(glm::mat4(1.0f), glm::radians(ltc.Rotation.x), {1,0,0});
         lDirRange[lCount] = glm::vec4(glm::normalize(glm::vec3(rot * glm::vec4(0, -1, 0, 0))), lc.Range);
         lCutoffs[lCount] = glm::vec2(glm::cos(glm::radians(lc.InnerCutoffDeg)), glm::cos(glm::radians(lc.OuterCutoffDeg)));
@@ -333,8 +319,7 @@ void ViewportRenderer::Render(Scene& scene, float deltaTime, bool isPlaying, Ter
         glUniformMatrix4fv(glGetUniformLocation(m_Shader, "uMVP"), 1, GL_FALSE, glm::value_ptr(mvp));
         glUniformMatrix4fv(glGetUniformLocation(m_Shader, "uModel"), 1, GL_FALSE, glm::value_ptr(model));
         glUniform4fv(glGetUniformLocation(m_Shader, "uColor"), 1, glm::value_ptr(mc.BaseColor));
-        glUniform1f(glGetUniformLocation(m_Shader, "uMetallic"), mc.Metallic);
-        glUniform1f(glGetUniformLocation(m_Shader, "uRoughness"), mc.Roughness);
+        glUniform1f(glGetUniformLocation(m_Shader, "uMetallic"), mc.Metallic); glUniform1f(glGetUniformLocation(m_Shader, "uRoughness"), mc.Roughness);
         uint32_t key = static_cast<uint32_t>(e);
         const GPUMesh& gm = m_EntityMeshes.contains(key) ? m_EntityMeshes[key] : m_CubeMesh;
         bool skinned = gm.skeleton.HasSkin && scene.Registry().all_of<AnimatorComponent>(e);
@@ -345,12 +330,26 @@ void ViewportRenderer::Render(Scene& scene, float deltaTime, bool isPlaying, Ter
             auto bones = gm.skeleton.EvaluateBoneMatrices(ac.CurrentTime);
             glUniformMatrix4fv(glGetUniformLocation(m_Shader, "uBones"), std::min(64, (int)bones.size()), GL_FALSE, glm::value_ptr(bones[0]));
         }
-        glUniform1i(glGetUniformLocation(m_Shader, "uHasAlbedo"), gm.hasAlbedo ? 1 : 0);
-        glUniform1i(glGetUniformLocation(m_Shader, "uHasNormal"), gm.hasNormal ? 1 : 0);
+        glUniform1i(glGetUniformLocation(m_Shader, "uHasAlbedo"), gm.hasAlbedo ? 1 : 0); glUniform1i(glGetUniformLocation(m_Shader, "uHasNormal"), gm.hasNormal ? 1 : 0);
         if (gm.hasAlbedo) { glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, gm.albedoTex); glUniform1i(glGetUniformLocation(m_Shader, "uAlbedoMap"), 0); }
         if (gm.hasNormal) { glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, gm.normalTex); glUniform1i(glGetUniformLocation(m_Shader, "uNormalMap"), 1); }
-        glBindVertexArray(gm.vao); glDrawElements(GL_TRIANGLES, gm.indexCount, GL_UNSIGNED_INT, nullptr);
+        glBindVertexArray(gm.vao); glDrawElements(GL_TRIANGLES, gm.indexCount, GL_UNSIGNED_INT, nullptr); m_Stats.DrawCalls++;
     }
+    auto t2 = Clock::now();
+    m_Stats.PBRPassMs = std::chrono::duration<float, std::milli>(t2 - t1).count();
+
+    if (particles && !particles->GetRenderVertices().empty()) {
+        const auto& verts = particles->GetRenderVertices();
+        m_Stats.ActiveParticles = static_cast<uint32_t>(verts.size());
+        glEnable(GL_PROGRAM_POINT_SIZE); glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE); glDepthMask(GL_FALSE);
+        glUseProgram(m_ParticleShader); glUniformMatrix4fv(glGetUniformLocation(m_ParticleShader, "uVP"), 1, GL_FALSE, glm::value_ptr(vp));
+        glBindVertexArray(m_ParticleVAO); glBindBuffer(GL_ARRAY_BUFFER, m_ParticleVBO);
+        glBufferData(GL_ARRAY_BUFFER, verts.size() * sizeof(ParticleVertex), verts.data(), GL_DYNAMIC_DRAW);
+        glDrawArrays(GL_POINTS, 0, static_cast<GLsizei>(verts.size())); m_Stats.DrawCalls++;
+        glDepthMask(GL_TRUE); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    }
+    auto t3 = Clock::now();
+    m_Stats.ParticlePassMs = std::chrono::duration<float, std::milli>(t3 - t2).count();
 
     glBindFramebuffer(GL_FRAMEBUFFER, m_PostFBO); glViewport(0, 0, m_Width, m_Height);
     glDisable(GL_DEPTH_TEST); glUseProgram(m_PostShader);
@@ -362,8 +361,9 @@ void ViewportRenderer::Render(Scene& scene, float deltaTime, bool isPlaying, Ter
     glUniform1f(glGetUniformLocation(m_PostShader, "uExposure"), m_PostSettings.Exposure);
     glUniform1f(glGetUniformLocation(m_PostShader, "uBloomThresh"), m_PostSettings.BloomThreshold);
     glUniform1f(glGetUniformLocation(m_PostShader, "uBloomInt"), m_PostSettings.BloomIntensity);
-    glBindVertexArray(m_SkyVAO); glDrawArrays(GL_TRIANGLES, 0, 6);
+    glBindVertexArray(m_SkyVAO); glDrawArrays(GL_TRIANGLES, 0, 6); m_Stats.DrawCalls++;
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    m_Stats.PostFXMs = std::chrono::duration<float, std::milli>(Clock::now() - t3).count();
 }
 
 } // namespace BGE

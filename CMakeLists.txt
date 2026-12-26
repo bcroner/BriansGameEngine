@@ -56,6 +56,8 @@ add_library(BriansEngineCore STATIC
     Engine/Physics/PhysicsWorld.cpp
     Engine/Audio/AudioEngine.cpp
     Engine/World/TerrainSystem.cpp
+    Engine/FX/ParticleSystem.cpp
+    Engine/AI/NavMeshSystem.cpp
     Engine/Scripting/ScriptEngine.cpp
     Engine/Scripting/CSharpHost.cpp
     Engine/Scripting/AIBridgeServer.cpp
@@ -65,6 +67,8 @@ add_library(BriansEngineCore STATIC
     Engine/Physics/PhysicsWorld.cpp
     Engine/Audio/AudioEngine.cpp
     Engine/World/TerrainSystem.cpp
+    Engine/FX/ParticleSystem.cpp
+    Engine/AI/NavMeshSystem.cpp
 )
 target_include_directories(BriansEngineCore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/Engine ${tinygltf_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty)
 target_link_libraries(BriansEngineCore PUBLIC
