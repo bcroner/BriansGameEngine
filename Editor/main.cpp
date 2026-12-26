@@ -24,6 +24,8 @@ namespace fs = std::filesystem;
 #include "FX/ParticleSystem.hpp"
 #include "AI/NavMeshSystem.hpp"
 #include <httplib.h>
+#include "generative_bridge/BriansEngineNarrativeBridge.hpp"
+#include "generative_bridge/BriansCinemaAssetLoader.hpp"
 
 int main() {
     if (!glfwInit()) return -1;

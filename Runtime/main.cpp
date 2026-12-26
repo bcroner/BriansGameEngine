@@ -10,6 +10,8 @@
 #include "Scripting/CSharpHost.hpp"
 #include "Renderer/ViewportRenderer.hpp"
 #include "Physics/PhysicsWorld.hpp"
+#include "generative_bridge/BriansEngineNarrativeBridge.hpp"
+#include "generative_bridge/BriansCinemaAssetLoader.hpp"
 
 int main(int argc, char** argv) {
     if (!glfwInit()) return -1;
