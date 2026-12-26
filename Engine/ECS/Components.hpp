@@ -48,4 +48,10 @@ struct ScriptComponent {
     bool Active = true;
 };
 
+struct CSharpScriptComponent {
+    std::string AssemblyPath;
+    std::string ClassName = "GameScripts.PlayerController";
+    bool Active = true;
+};
+
 } // namespace BGE

@@ -54,6 +54,7 @@ endif()
 add_library(BriansEngineCore STATIC
     Engine/ECS/Scene.cpp
     Engine/Scripting/ScriptEngine.cpp
+    Engine/Scripting/CSharpHost.cpp
     Engine/Scripting/AIBridgeServer.cpp
     Engine/Serialization/SceneSerializer.cpp
     Engine/Serialization/GLBAssetLoader.cpp

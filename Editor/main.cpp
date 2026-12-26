@@ -13,6 +13,7 @@
 #include "Serialization/SceneSerializer.hpp"
 #include "Serialization/GLBAssetLoader.hpp"
 #include "Scripting/ScriptEngine.hpp"
+#include "Scripting/CSharpHost.hpp"
 #include "Scripting/AIBridgeServer.hpp"
 
 int main() {
@@ -44,6 +45,7 @@ int main() {
 
     BGE::Scene activeScene("MainLevel");
     BGE::ScriptEngine scriptEngine(activeScene);
+    BGE::CSharpHost csharpHost(activeScene);
     BGE::AIBridgeServer aiBridge(activeScene, scriptEngine, 8090);
     aiBridge.Start();
 
@@ -71,6 +73,7 @@ int main() {
 
         if (isPlaying) {
             scriptEngine.Update(dt);
+            csharpHost.Update(dt);
         }
 
         ImGui_ImplOpenGL3_NewFrame();
