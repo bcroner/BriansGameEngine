@@ -93,3 +93,5 @@ target_link_libraries(BriansGameEditor PRIVATE BriansEngineCore imgui_lib)
 
 add_executable(BriansGamePlayer Runtime/main.cpp)
 target_link_libraries(BriansGamePlayer PRIVATE BriansEngineCore glfw)
+
+set_target_properties(BriansGameEditor PROPERTIES ENABLE_EXPORTS ON)

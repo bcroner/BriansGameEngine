@@ -1,13 +1,55 @@
 #include "CSharpHost.hpp"
 #include "../ECS/Components.hpp"
 #include <filesystem>
+#include <algorithm>
 #include <dlfcn.h>
 
 namespace fs = std::filesystem;
 
+namespace {
+BGE::Scene* g_ActiveCSharpScene = nullptr;
+
+void ApplyCSharpCrossFade(BGE::Scene* scene, entt::entity e, const char* clipName, float blendTime) {
+    if (!scene || e == entt::null || !scene->Registry().valid(e) || !scene->Registry().all_of<BGE::AnimatorComponent>(e)) return;
+    std::string clip = clipName ? clipName : "Walk";
+    int nextIdx = (clip == "Idle" || clip == "idle" || clip == "1") ? 1 : 0;
+    auto& an = scene->Registry().get<BGE::AnimatorComponent>(e);
+    if (nextIdx != an.ClipIndex || !an.Playing) {
+        an.PreviousClipIndex = an.ClipIndex;
+        an.PreviousTime = an.CurrentTime;
+        an.ClipIndex = nextIdx;
+        an.ActiveClip = (nextIdx == 1) ? "Idle" : "Walk";
+        an.CurrentTime = 0.0f;
+        an.BlendDuration = std::max(0.01f, blendTime);
+        an.BlendElapsed = 0.0f;
+        an.Playing = true;
+    }
+}
+} // namespace
+
+#ifdef _WIN32
+  #define BGE_C_API extern "C" __declspec(dllexport)
+#else
+  #define BGE_C_API extern "C" __attribute__((visibility("default")))
+#endif
+
+BGE_C_API void BGE_PlayAnimation(const char* entityName, const char* clipName, float blendTime) {
+    if (!g_ActiveCSharpScene || !entityName) return;
+    std::lock_guard<std::mutex> lock(g_ActiveCSharpScene->Mutex());
+    auto e = g_ActiveCSharpScene->FindEntityByName(entityName);
+    ApplyCSharpCrossFade(g_ActiveCSharpScene, e, clipName, blendTime);
+}
+
+BGE_C_API void BGE_PlayAnimationById(uint32_t entityId, const char* clipName, float blendTime) {
+    if (!g_ActiveCSharpScene) return;
+    std::lock_guard<std::mutex> lock(g_ActiveCSharpScene->Mutex());
+    ApplyCSharpCrossFade(g_ActiveCSharpScene, entt::entity{entityId}, clipName, blendTime);
+}
+
 namespace BGE {
 
 CSharpHost::CSharpHost(Scene& scene) : m_Scene(scene) {
+    g_ActiveCSharpScene = &m_Scene;
     const char* roots[] = {
         "/usr/local/share/dotnet/host/fxr",
         "/opt/homebrew/share/dotnet/host/fxr",
@@ -31,6 +73,7 @@ CSharpHost::CSharpHost(Scene& scene) : m_Scene(scene) {
 }
 
 CSharpHost::~CSharpHost() {
+    if (g_ActiveCSharpScene == &m_Scene) g_ActiveCSharpScene = nullptr;
     if (m_HostFxrLib) dlclose(m_HostFxrLib);
 }
 
@@ -53,6 +96,7 @@ bool CSharpHost::InitializeRuntime(const std::string& runtimeConfigJson) {
 
 void CSharpHost::Update(float deltaTime) {
     if (!m_Ready || !m_LoadAssemblyFn) return;
+    g_ActiveCSharpScene = &m_Scene;
     using load_and_get_fn = int(*)(const char*, const char*, const char*, const char*, void*, void**);
     using cs_update_fn = void(*)(float);
     auto loader = reinterpret_cast<load_and_get_fn>(m_LoadAssemblyFn);
