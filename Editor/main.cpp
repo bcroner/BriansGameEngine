@@ -390,15 +390,15 @@ int main() {
                 }
             }
         }
+        BGE::RenderViewportOverlays(
+            activeScene, viewportRenderer, selectedEntity,
+            showSkeletonGizmo, clickToMoveMode, hovered, vpPos, avail
+        );
         {
             std::lock_guard<std::mutex> lock(activeScene.Mutex());
             auto& reg = activeScene.Registry();
             if (selectedEntity != entt::null && reg.valid(selectedEntity) && reg.all_of<BGE::TransformComponent>(selectedEntity)) {
                 auto& tc = reg.get<BGE::TransformComponent>(selectedEntity);
-        BGE::RenderViewportOverlays(
-            activeScene, viewportRenderer, selectedEntity,
-            showSkeletonGizmo, clickToMoveMode, hovered, vpPos, avail
-        );
                 ImGuizmo::SetOrthographic(false); ImGuizmo::SetDrawlist();
                 ImGuizmo::SetRect(vpPos.x, vpPos.y, avail.x, avail.y);
                 glm::mat4 view = viewportRenderer.GetViewMatrix();
