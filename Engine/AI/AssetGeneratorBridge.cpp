@@ -2,6 +2,11 @@
 #include <nlohmann/json.hpp>
 #include <sstream>
 #include <cstring>
+#include <cstdlib>
+#include <filesystem>
+#include <vector>
+#include <thread>
+#include <chrono>
 
 #ifdef _WIN32
   #include <winsock2.h>
@@ -85,8 +90,45 @@ bool AssetGeneratorBridge::IsServerHealthy() const {
     }
 }
 
+bool AssetGeneratorBridge::EnsureServerRunning() const {
+    if (IsServerHealthy()) return true;
+
+    std::filesystem::path cwd = std::filesystem::current_path();
+    std::vector<std::filesystem::path> candidates = {
+        cwd / "../BriansAssetGenerator/.venv/bin/bag-server",
+        cwd / "../../BriansAssetGenerator/.venv/bin/bag-server",
+        cwd / "../BriansAssetGenerator/.venv/Scripts/bag-server.exe",
+    };
+
+    std::string launchCmd = "bag-server";
+    for (const auto& c : candidates) {
+        if (std::filesystem::exists(c)) {
+            launchCmd = "\"" + std::filesystem::weakly_canonical(c).string() + "\"";
+            break;
+        }
+    }
+
+#ifdef _WIN32
+    std::string cmd = "start /B \"\" " + launchCmd + " > NUL 2>&1";
+#else
+    std::string cmd = "nohup " + launchCmd + " > /tmp/bag_server.log 2>&1 &";
+#endif
+    std::system(cmd.c_str());
+
+    for (int i = 0; i < 20; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(500));
+        if (IsServerHealthy()) return true;
+    }
+    return false;
+}
+
 AssetGenResult AssetGeneratorBridge::GenerateSync(const AssetGenRequest& req) const {
     AssetGenResult result;
+    if (!EnsureServerRunning()) {
+        result.errorMessage = "Could not auto-launch bag-server on " + m_Host + ":" + std::to_string(m_Port);
+        return result;
+    }
+
     json payload;
     if (!req.prompt.empty()) payload["prompt"] = req.prompt;
     if (!req.imagePath.empty()) payload["image_path"] = req.imagePath;
@@ -97,7 +139,7 @@ AssetGenResult AssetGeneratorBridge::GenerateSync(const AssetGenRequest& req) co
 
     std::string rawBody = HttpRequest("POST", "/generate", payload.dump());
     if (rawBody.empty()) {
-        result.errorMessage = "Failed to connect to BriansAssetGenerator on " + m_Host + ":" + std::to_string(m_Port) + " (run 'bag-server').";
+        result.errorMessage = "Empty response from bag-server on " + m_Host + ":" + std::to_string(m_Port);
         return result;
     }
 

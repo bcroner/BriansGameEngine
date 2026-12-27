@@ -13,21 +13,32 @@ public:
     AssetGenPanel() : m_Bridge("127.0.0.1", 8420) {
         std::strncpy(m_PromptBuf, "cyberpunk robotic drone", sizeof(m_PromptBuf));
         std::strncpy(m_OutBuf, "Sandbox/GeneratedAssets/drone.glb", sizeof(m_OutBuf));
+        m_BootFuture = std::async(std::launch::async, [this]() {
+            return m_Bridge.EnsureServerRunning();
+        });
     }
 
-    // Callback invoked on the main thread once a .glb finishes generating
     std::function<void(const std::string& glbPath, bool autoRigged)> OnAssetReady;
 
     void OnImGuiRender() {
+        if (m_BootFuture.valid() &&
+            m_BootFuture.wait_for(std::chrono::milliseconds(0)) == std::future_status::ready) {
+            m_ServerOnline = m_BootFuture.get();
+            m_StatusText = m_ServerOnline ? "bag-server auto-started & ready" : "bag-server offline";
+        }
+
         ImGui::Begin("AI 3D Asset Generator");
 
-        if (ImGui::Button("Ping bag-server")) {
-            m_ServerOnline = m_Bridge.IsServerHealthy();
+        if (ImGui::Button(m_ServerOnline ? "Ping bag-server" : "Start bag-server")) {
+            m_StatusText = "Starting bag-server...";
+            m_BootFuture = std::async(std::launch::async, [this]() {
+                return m_Bridge.EnsureServerRunning();
+            });
         }
         ImGui::SameLine();
         ImGui::TextColored(
-            m_ServerOnline ? ImVec4(0.2f, 0.9f, 0.3f, 1.0f) : ImVec4(0.9f, 0.3f, 0.2f, 1.0f),
-            m_ServerOnline ? "Connected (127.0.0.1:8420)" : "Offline (start 'bag-server')"
+            m_ServerOnline ? ImVec4(0.2f, 0.9f, 0.3f, 1.0f) : ImVec4(0.95f, 0.65f, 0.15f, 1.0f),
+            m_ServerOnline ? "Connected (127.0.0.1:8420)" : "Starting / Offline"
         );
 
         ImGui::Separator();
@@ -36,12 +47,10 @@ public:
 
         const char* models[] = { "triposr", "instantmesh", "trellis", "offline" };
         ImGui::Combo("3D Model", &m_ModelIdx, models, IM_ARRAYSIZE(models));
-        ImGui::Checkbox("Auto-Rig Humanoid Skeleton", &m_AutoRig);
+        ImGui::Checkbox("Auto-Rig + Walk/Idle Keyframes", &m_AutoRig);
 
         bool isGenerating = m_PendingJob.valid();
-        if (isGenerating) {
-            ImGui::BeginDisabled();
-        }
+        if (isGenerating) ImGui::BeginDisabled();
         if (ImGui::Button("Generate & Spawn 3D Asset")) {
             AssetGenRequest req;
             req.prompt = m_PromptBuf;
@@ -51,15 +60,13 @@ public:
             m_StatusText = "Generating 3D mesh on bag-server...";
             m_PendingJob = m_Bridge.GenerateAsync(req);
         }
-        if (isGenerating) {
-            ImGui::EndDisabled();
-        }
+        if (isGenerating) ImGui::EndDisabled();
 
-        // Poll async future without blocking frame rendering
         if (m_PendingJob.valid() &&
             m_PendingJob.wait_for(std::chrono::milliseconds(0)) == std::future_status::ready) {
             AssetGenResult res = m_PendingJob.get();
             if (res.success) {
+                m_ServerOnline = true;
                 m_StatusText = "Spawned: " + res.glbPath;
                 if (OnAssetReady) {
                     OnAssetReady(res.glbPath, res.autoRigged);
@@ -79,8 +86,9 @@ private:
     char m_PromptBuf[256]{};
     char m_OutBuf[256]{};
     int m_ModelIdx = 0;
-    bool m_AutoRig = false;
-    std::string m_StatusText = "Idle";
+    bool m_AutoRig = true;
+    std::string m_StatusText = "Auto-launching bag-server...";
+    std::future<bool> m_BootFuture;
     std::future<AssetGenResult> m_PendingJob;
 };
 
