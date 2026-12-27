@@ -1,3 +1,4 @@
+#include "../Engine/Editor/AssetGenIntegration.hpp"
 #include "imgui.h"
 #include "imgui_impl_glfw.h"
 #include "imgui_impl_opengl3.h"
@@ -500,7 +501,9 @@ int main() {
         for (const auto& line : consoleLogs) ImGui::TextUnformatted(line.c_str());
         ImGui::End();
 
-        ImGui::Render();
+            static BGE::AssetGenPanel s_AssetGenPanel;
+    BGE::SetupAndRenderAssetGenPanel(s_AssetGenPanel, activeScene, viewportRenderer);
+    ImGui::Render();
         int display_w, display_h;
         glfwGetFramebufferSize(window, &display_w, &display_h);
         glViewport(0, 0, display_w, display_h);

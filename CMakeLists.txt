@@ -86,7 +86,9 @@ if(APPLE)
     target_compile_definitions(BriansEngineCore PUBLIC GL_SILENCE_DEPRECATION)
 endif()
 
-add_executable(BriansGameEditor Editor/main.cpp)
+include_directories(include)
+add_executable(BriansGameEditor Editor/main.cpp
+    Engine/AI/AssetGeneratorBridge.cpp)
 target_link_libraries(BriansGameEditor PRIVATE BriansEngineCore imgui_lib)
 
 add_executable(BriansGamePlayer Runtime/main.cpp)
