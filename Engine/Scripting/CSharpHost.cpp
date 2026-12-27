@@ -14,11 +14,11 @@ void ApplyCSharpCrossFade(BGE::Scene* scene, entt::entity e, const char* clipNam
     std::string clip = clipName ? clipName : "Walk";
     int nextIdx = (clip == "Idle" || clip == "idle" || clip == "1") ? 1 : 0;
     auto& an = scene->Registry().get<BGE::AnimatorComponent>(e);
-    if (nextIdx != an.ClipIndex || !an.Playing) {
+    if (an.ActiveClip != clip || !an.Playing) {
         an.PreviousClipIndex = an.ClipIndex;
         an.PreviousTime = an.CurrentTime;
         an.ClipIndex = nextIdx;
-        an.ActiveClip = (nextIdx == 1) ? "Idle" : "Walk";
+        an.ActiveClip = clip;
         an.CurrentTime = 0.0f;
         an.BlendDuration = std::max(0.01f, blendTime);
         an.BlendElapsed = 0.0f;

@@ -326,6 +326,16 @@ void ViewportRenderer::Render(Scene& scene, float deltaTime, bool isPlaying, Ter
         glUniform1i(glGetUniformLocation(m_Shader, "uUseSkin"), skinned ? 1 : 0);
         if (skinned) {
             auto& ac = scene.Registry().get<AnimatorComponent>(e);
+            if (!ac.ActiveClip.empty() && !gm.skeleton.Clips.empty()) {
+                int resolved = gm.skeleton.FindClipIndex(ac.ActiveClip);
+                if (resolved != ac.ClipIndex) {
+                    ac.PreviousClipIndex = ac.ClipIndex;
+                    ac.PreviousTime = ac.CurrentTime;
+                    ac.ClipIndex = resolved;
+                    ac.CurrentTime = 0.0f;
+                    ac.BlendElapsed = 0.0f;
+                }
+            }
             if (isPlaying && ac.Playing) {
                 ac.CurrentTime += deltaTime * ac.PlaybackSpeed;
                 ac.PreviousTime += deltaTime * ac.PlaybackSpeed;

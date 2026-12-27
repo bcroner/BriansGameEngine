@@ -6,6 +6,19 @@
 
 namespace BGE {
 
+namespace {
+struct GridNode {
+    float f;
+    int idx;
+    bool operator>(const GridNode& o) const { return f > o.f; }
+};
+
+struct AgentPos {
+    entt::entity e;
+    glm::vec3 pos;
+};
+} // namespace
+
 NavMeshSystem::NavMeshSystem(int gridRes, float worldSize)
     : m_Res(gridRes), m_Size(worldSize), m_Blocked(gridRes * gridRes, 0), m_WalkableCount(gridRes * gridRes) {}
 
@@ -37,19 +50,16 @@ void NavMeshSystem::BakeObstacles(Scene& scene) {
 std::vector<glm::vec3> NavMeshSystem::FindPath(const glm::vec3& start, const glm::vec3& goal) const {
     float half = m_Size * 0.5f;
     float cell = m_Size / static_cast<float>(m_Res);
-    auto toGrid = [&](const glm::vec3& p) -> std::pair<int,int> {
-        int gx = std::clamp(static_cast<int>((p.x + half) / cell), 0, m_Res - 1);
-        int gz = std::clamp(static_cast<int>((p.z + half) / cell), 0, m_Res - 1);
-        return {gx, gz};
-    };
-    auto [sx, sz] = toGrid(start);
-    auto [gx, gz] = toGrid(goal);
-    int sIdx = sz * m_Res + sx, gIdx = gz * m_Res + gx;
+    int sx = std::clamp(static_cast<int>((start.x + half) / cell), 0, m_Res - 1);
+    int sz = std::clamp(static_cast<int>((start.z + half) / cell), 0, m_Res - 1);
+    int gx = std::clamp(static_cast<int>((goal.x + half) / cell), 0, m_Res - 1);
+    int gz = std::clamp(static_cast<int>((goal.z + half) / cell), 0, m_Res - 1);
+    int sIdx = sz * m_Res + sx;
+    int gIdx = gz * m_Res + gx;
 
     std::vector<int> parent(m_Res * m_Res, -1);
     std::vector<float> gScore(m_Res * m_Res, 1e9f);
-    using Node = std::pair<float, int>;
-    std::priority_queue<Node, std::vector<Node>, std::greater<Node>> open;
+    std::priority_queue<GridNode, std::vector<GridNode>, std::greater<GridNode>> open;
     gScore[sIdx] = 0.0f;
     open.push({0.0f, sIdx});
 
@@ -66,7 +76,7 @@ std::vector<glm::vec3> NavMeshSystem::FindPath(const glm::vec3& start, const glm
             float ng = gScore[cur] + 1.0f;
             if (ng < gScore[nIdx]) {
                 gScore[nIdx] = ng; parent[nIdx] = cur;
-                float h = std::abs(nx - gx) + std::abs(nz - gz);
+                float h = static_cast<float>(std::abs(nx - gx) + std::abs(nz - gz));
                 open.push({ng + h, nIdx});
             }
         }
@@ -88,12 +98,14 @@ void NavMeshSystem::UpdateAgents(Scene& scene, float dt) {
     std::lock_guard<std::mutex> lock(scene.Mutex());
     auto view = scene.Registry().view<TransformComponent, NavAgentComponent>();
 
-    std::vector<std::pair<entt::entity, glm::vec3>> positions;
+    std::vector<AgentPos> positions;
     for (auto e : view) positions.push_back({e, view.get<TransformComponent>(e).Position});
 
     for (auto e : view) {
         auto& tc = view.get<TransformComponent>(e);
         auto& nav = view.get<NavAgentComponent>(e);
+        glm::vec3 prevPos = tc.Position;
+
         if (nav.AutoPatrol) {
             nav.Target = waypoints[nav.WaypointIndex % 4];
             if (glm::length(glm::vec2(nav.Target.x - tc.Position.x, nav.Target.z - tc.Position.z)) < 0.6f)
@@ -102,20 +114,39 @@ void NavMeshSystem::UpdateAgents(Scene& scene, float dt) {
         auto path = FindPath(tc.Position, nav.Target);
         glm::vec3 nextPt = path.empty() ? nav.Target : path.front();
         glm::vec3 dir = nextPt - tc.Position; dir.y = 0.0f;
+        float distToGoal = glm::length(glm::vec2(nav.Target.x - tc.Position.x, nav.Target.z - tc.Position.z));
         if (glm::length(dir) > 0.05f) dir = glm::normalize(dir);
 
         glm::vec3 sep(0.0f);
-        for (const auto& [otherE, otherPos] : positions) {
-            if (otherE == e) continue;
-            glm::vec3 diff = tc.Position - otherPos; diff.y = 0.0f;
+        for (const auto& other : positions) {
+            if (other.e == e) continue;
+            glm::vec3 diff = tc.Position - other.pos; diff.y = 0.0f;
             float d = glm::length(diff);
             if (d > 0.001f && d < nav.AvoidanceRadius) sep += (diff / d) * ((nav.AvoidanceRadius - d) / nav.AvoidanceRadius);
         }
         glm::vec3 move = dir + sep * 1.4f;
-        if (glm::length(move) > 0.001f) {
+        if (glm::length(move) > 0.001f && (nav.AutoPatrol || distToGoal > 0.15f)) {
             move = glm::normalize(move);
             tc.Position += move * nav.MoveSpeed * dt;
             tc.Rotation.y = glm::degrees(std::atan2(move.x, move.z));
+        }
+
+        if (scene.Registry().all_of<AnimatorComponent>(e)) {
+            auto& an = scene.Registry().get<AnimatorComponent>(e);
+            float planarSpeed = glm::length(glm::vec2(tc.Position.x - prevPos.x, tc.Position.z - prevPos.z)) / dt;
+            bool isMoving = planarSpeed > 0.15f;
+            const char* desiredClip = isMoving ? "Walk" : "Idle";
+            if (an.ActiveClip != desiredClip) {
+                an.PreviousClipIndex = an.ClipIndex;
+                an.PreviousTime = an.CurrentTime;
+                an.ActiveClip = desiredClip;
+                an.ClipIndex = isMoving ? 0 : 1;
+                an.CurrentTime = 0.0f;
+                an.BlendDuration = 0.25f;
+                an.BlendElapsed = 0.0f;
+                an.Playing = true;
+            }
+            an.PlaybackSpeed = isMoving ? std::clamp(planarSpeed / 2.5f, 0.5f, 2.2f) : 1.0f;
         }
     }
 }

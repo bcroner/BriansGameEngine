@@ -67,6 +67,26 @@ JointPose SampleClipPose(
 }
 } // namespace
 
+int SkeletonData::FindClipIndex(const std::string& clipName) const {
+    if (Clips.empty() || clipName.empty()) return 0;
+    auto toLower = [](std::string s) {
+        for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        return s;
+    };
+    std::string target = toLower(clipName);
+    for (size_t i = 0; i < Clips.size(); ++i) {
+        if (toLower(Clips[i].Name) == target) return static_cast<int>(i);
+    }
+    for (size_t i = 0; i < Clips.size(); ++i) {
+        if (toLower(Clips[i].Name).find(target) != std::string::npos) return static_cast<int>(i);
+    }
+    try {
+        int idx = std::stoi(clipName);
+        return std::clamp(idx, 0, static_cast<int>(Clips.size()) - 1);
+    } catch (...) {}
+    return 0;
+}
+
 std::vector<glm::mat4> SkeletonData::EvaluateBoneMatrices(
     float timeSec,
     int clipIndex,

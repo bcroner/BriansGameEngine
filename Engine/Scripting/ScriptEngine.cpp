@@ -14,11 +14,11 @@ static void TriggerCrossFade(Scene& scene, entt::entity e, const std::string& cl
     if (e == entt::null || !scene.Registry().valid(e) || !scene.Registry().all_of<AnimatorComponent>(e)) return;
     auto& an = scene.Registry().get<AnimatorComponent>(e);
     int nextIdx = ResolveClipIndex(clipName);
-    if (nextIdx != an.ClipIndex || !an.Playing) {
+    if (an.ActiveClip != clipName || !an.Playing) {
         an.PreviousClipIndex = an.ClipIndex;
         an.PreviousTime = an.CurrentTime;
         an.ClipIndex = nextIdx;
-        an.ActiveClip = (nextIdx == 1) ? "Idle" : "Walk";
+        an.ActiveClip = clipName;
         an.CurrentTime = 0.0f;
         an.BlendDuration = std::max(0.01f, blendTime);
         an.BlendElapsed = 0.0f;
