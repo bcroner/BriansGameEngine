@@ -293,10 +293,16 @@ int main() {
                     auto& an = reg.get<BGE::AnimatorComponent>(selectedEntity);
                     if (ImGui::CollapsingHeader("Skeletal Animator", ImGuiTreeNodeFlags_DefaultOpen)) {
                         const char* clips[] = { "Walk", "Idle" };
-                        if (ImGui::Combo("Animation Clip", &an.ClipIndex, clips, 2)) {
-                            an.ActiveClip = clips[an.ClipIndex];
+                        int selectedClip = an.ClipIndex;
+                        if (ImGui::Combo("Animation Clip", &selectedClip, clips, 2) && selectedClip != an.ClipIndex) {
+                            an.PreviousClipIndex = an.ClipIndex;
+                            an.PreviousTime = an.CurrentTime;
+                            an.ClipIndex = selectedClip;
+                            an.ActiveClip = clips[selectedClip];
                             an.CurrentTime = 0.0f;
+                            an.BlendElapsed = 0.0f;
                         }
+                        ImGui::SliderFloat("Cross-Fade (s)", &an.BlendDuration, 0.05f, 1.5f);
                         ImGui::Checkbox("Playing", &an.Playing);
                         ImGui::SliderFloat("Speed", &an.PlaybackSpeed, 0.0f, 3.0f);
                         ImGui::SliderFloat("Timeline (s)", &an.CurrentTime, 0.0f, 10.0f);

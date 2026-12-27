@@ -11,7 +11,73 @@
 
 namespace BGE {
 
-std::vector<glm::mat4> SkeletonData::EvaluateBoneMatrices(float timeSec, int clipIndex) const {
+namespace {
+struct JointPose {
+    std::vector<glm::vec3> T;
+    std::vector<glm::quat> R;
+    std::vector<glm::vec3> S;
+};
+
+JointPose SampleClipPose(
+    const SkeletonData& skel,
+    const std::vector<JointChannel>& channels,
+    float duration,
+    float timeSec
+) {
+    size_t n = skel.JointNodes.size();
+    JointPose pose{skel.RestTranslations, skel.RestRotations, skel.RestScales};
+    float t = (duration > 0.0001f) ? std::fmod(std::max(0.0f, timeSec), duration) : 0.0f;
+
+    for (const auto& ch : channels) {
+        if (ch.JointIndex < 0 || ch.JointIndex >= static_cast<int>(n)) continue;
+        if (!ch.Translations.empty()) {
+            if (ch.Translations.size() == 1 || t <= ch.Translations.front().Time) {
+                pose.T[ch.JointIndex] = ch.Translations.front().Value;
+            } else if (t >= ch.Translations.back().Time) {
+                pose.T[ch.JointIndex] = ch.Translations.back().Value;
+            } else {
+                for (size_t i = 0; i + 1 < ch.Translations.size(); ++i) {
+                    if (t >= ch.Translations[i].Time && t <= ch.Translations[i + 1].Time) {
+                        float dt = std::max(0.00001f, ch.Translations[i + 1].Time - ch.Translations[i].Time);
+                        float a = (t - ch.Translations[i].Time) / dt;
+                        pose.T[ch.JointIndex] = glm::mix(ch.Translations[i].Value, ch.Translations[i + 1].Value, a);
+                        break;
+                    }
+                }
+            }
+        }
+        if (!ch.Rotations.empty()) {
+            if (ch.Rotations.size() == 1 || t <= ch.Rotations.front().Time) {
+                pose.R[ch.JointIndex] = ch.Rotations.front().Value;
+            } else if (t >= ch.Rotations.back().Time) {
+                pose.R[ch.JointIndex] = ch.Rotations.back().Value;
+            } else {
+                for (size_t i = 0; i + 1 < ch.Rotations.size(); ++i) {
+                    if (t >= ch.Rotations[i].Time && t <= ch.Rotations[i + 1].Time) {
+                        float dt = std::max(0.00001f, ch.Rotations[i + 1].Time - ch.Rotations[i].Time);
+                        float a = (t - ch.Rotations[i].Time) / dt;
+                        pose.R[ch.JointIndex] = glm::slerp(ch.Rotations[i].Value, ch.Rotations[i + 1].Value, a);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    return pose;
+}
+} // namespace
+
+std::vector<glm::mat4> SkeletonData::EvaluateBoneMatrices(
+    float timeSec,
+    int clipIndex,
+    int prevClipIndex,
+    float prevTimeSec,
+    float blendAlpha
+) const {
+    size_t n = JointNodes.size();
+    std::vector<glm::mat4> out(n, glm::mat4(1.0f));
+    if (!HasSkin || n == 0) return out;
+
     const auto* activeChannels = &Channels;
     float activeDuration = Duration;
     if (!Clips.empty()) {
@@ -19,44 +85,39 @@ std::vector<glm::mat4> SkeletonData::EvaluateBoneMatrices(float timeSec, int cli
         activeChannels = &Clips[clampedIdx].Channels;
         activeDuration = Clips[clampedIdx].Duration;
     }
-    size_t n = JointNodes.size();
-    std::vector<glm::mat4> out(n, glm::mat4(1.0f));
-    if (!HasSkin || n == 0) return out;
 
-    float t = (activeDuration > 0.0001f) ? std::fmod(std::max(0.0f, timeSec), activeDuration) : 0.0f;
-    auto trans = RestTranslations;
-    auto rots = RestRotations;
+    JointPose pose = SampleClipPose(*this, *activeChannels, activeDuration, timeSec);
 
-    for (const auto& ch : *activeChannels) {
-        if (ch.JointIndex < 0 || ch.JointIndex >= static_cast<int>(n)) continue;
-        if (!ch.Translations.empty()) {
-            trans[ch.JointIndex] = ch.Translations.back().Value;
-            for (size_t i = 0; i + 1 < ch.Translations.size(); ++i) {
-                if (t >= ch.Translations[i].Time && t <= ch.Translations[i + 1].Time) {
-                    float f = (t - ch.Translations[i].Time) / std::max(0.0001f, ch.Translations[i + 1].Time - ch.Translations[i].Time);
-                    trans[ch.JointIndex] = glm::mix(ch.Translations[i].Value, ch.Translations[i + 1].Value, f);
-                    break;
-                }
-            }
-        }
-        if (!ch.Rotations.empty()) {
-            rots[ch.JointIndex] = ch.Rotations.back().Value;
-            for (size_t i = 0; i + 1 < ch.Rotations.size(); ++i) {
-                if (t >= ch.Rotations[i].Time && t <= ch.Rotations[i + 1].Time) {
-                    float f = (t - ch.Rotations[i].Time) / std::max(0.0001f, ch.Rotations[i + 1].Time - ch.Rotations[i].Time);
-                    rots[ch.JointIndex] = glm::slerp(ch.Rotations[i].Value, ch.Rotations[i + 1].Value, f);
-                    break;
-                }
+    float alpha = std::clamp(blendAlpha, 0.0f, 1.0f);
+    if (alpha < 0.999f && prevClipIndex >= 0 && !Clips.empty()) {
+        int prevClamped = std::clamp(prevClipIndex, 0, static_cast<int>(Clips.size()) - 1);
+        if (prevClamped != std::clamp(clipIndex, 0, static_cast<int>(Clips.size()) - 1)) {
+            JointPose prevPose = SampleClipPose(*this, Clips[prevClamped].Channels, Clips[prevClamped].Duration, prevTimeSec);
+            for (size_t i = 0; i < n; ++i) {
+                pose.T[i] = glm::mix(prevPose.T[i], pose.T[i], alpha);
+                pose.R[i] = glm::normalize(glm::slerp(prevPose.R[i], pose.R[i], alpha));
+                pose.S[i] = glm::mix(prevPose.S[i], pose.S[i], alpha);
             }
         }
     }
 
-    std::vector<glm::mat4> globals(n, glm::mat4(1.0f));
+    std::vector<glm::mat4> globalTransforms(n, glm::mat4(1.0f));
+    std::vector<bool> computed(n, false);
+    auto computeGlobal = [&](auto& self, size_t idx) -> glm::mat4 {
+        if (computed[idx]) return globalTransforms[idx];
+        glm::mat4 local = glm::translate(glm::mat4(1.0f), pose.T[idx])
+                        * glm::mat4_cast(pose.R[idx])
+                        * glm::scale(glm::mat4(1.0f), pose.S[idx]);
+        int parent = ParentJoints[idx];
+        globalTransforms[idx] = (parent >= 0 && parent < static_cast<int>(n))
+            ? self(self, static_cast<size_t>(parent)) * local
+            : local;
+        computed[idx] = true;
+        return globalTransforms[idx];
+    };
+
     for (size_t i = 0; i < n; ++i) {
-        glm::mat4 local = glm::translate(glm::mat4(1.0f), trans[i]) * glm::toMat4(rots[i]) * glm::scale(glm::mat4(1.0f), RestScales[i]);
-        int p = ParentJoints[i];
-        globals[i] = (p >= 0 && p < static_cast<int>(i)) ? (globals[p] * local) : local;
-        out[i] = globals[i] * InverseBindMatrices[i];
+        out[i] = computeGlobal(computeGlobal, i) * InverseBindMatrices[i];
     }
     return out;
 }
