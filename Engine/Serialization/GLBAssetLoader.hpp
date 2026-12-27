@@ -41,6 +41,7 @@ struct SkeletonData {
     bool HasSkin = false;
 
     int FindClipIndex(const std::string& clipName) const;
+    std::vector<glm::vec3> EvaluateBoneGlobalPositions(float timeSec, int clipIndex = 0, int prevClipIndex = -1, float prevTimeSec = 0.0f, float blendAlpha = 1.0f) const;
     std::vector<glm::mat4> EvaluateBoneMatrices(float timeSec, int clipIndex = 0, int prevClipIndex = -1, float prevTimeSec = 0.0f, float blendAlpha = 1.0f) const;
 };
 

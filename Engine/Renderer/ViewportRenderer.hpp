@@ -37,6 +37,7 @@ public:
                       bool forward, bool back, bool left, bool right, bool up, bool down);
     void Render(Scene& scene, float deltaTime = 0.0f, bool isPlaying = false, TerrainSystem* terrain = nullptr, ParticleSystem* particles = nullptr);
     void UploadMeshForEntity(uint32_t entityKey, const MeshData& data);
+    const SkeletonData* GetEntitySkeleton(uint32_t entityKey) const { auto it = m_EntityMeshes.find(entityKey); return (it != m_EntityMeshes.end() && it->second.skeleton.HasSkin) ? &it->second.skeleton : nullptr; }
 
     PostProcessSettings& PostProcess() { return m_PostSettings; }
     const RenderFrameStats& GetStats() const { return m_Stats; }

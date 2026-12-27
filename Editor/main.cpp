@@ -1,3 +1,4 @@
+#include "../Engine/Editor/ViewportOverlays.hpp"
 #include "../Engine/Editor/AssetGenIntegration.hpp"
 #include "imgui.h"
 #include "imgui_impl_glfw.h"
@@ -64,6 +65,8 @@ int main() {
     char aiPromptBuf[512] = "spawn 3 neon lights";
     float brushRadius = 3.5f, brushStrength = 0.25f;
     bool sculptMode = false;
+    bool showSkeletonGizmo = true;
+    bool clickToMoveMode = true;
     aiBridge.Start();
 
     auto floorEnt = activeScene.CreateEntity("Ground_Floor");
@@ -303,6 +306,7 @@ int main() {
                             an.BlendElapsed = 0.0f;
                         }
                         ImGui::SliderFloat("Cross-Fade (s)", &an.BlendDuration, 0.05f, 1.5f);
+                        ImGui::Checkbox("Show Skeleton Bone Gizmo", &showSkeletonGizmo);
                         ImGui::Checkbox("Playing", &an.Playing);
                         ImGui::SliderFloat("Speed", &an.PlaybackSpeed, 0.0f, 3.0f);
                         ImGui::SliderFloat("Timeline (s)", &an.CurrentTime, 0.0f, 10.0f);
@@ -329,6 +333,7 @@ int main() {
                         ImGui::SliderFloat("Move Speed", &na.MoveSpeed, 0.5f, 10.0f);
                         ImGui::SliderFloat("Avoidance Radius", &na.AvoidanceRadius, 0.2f, 4.0f);
                         ImGui::Checkbox("Auto Patrol Waypoints", &na.AutoPatrol);
+                        ImGui::Checkbox("Click Ground to Steer Agent", &clickToMoveMode);
                         if (ImGui::Button("Re-Bake NavMesh Obstacles")) navMeshSystem.BakeObstacles(activeScene);
                     }
                 } else if (ImGui::Button("+ Add NavMesh Agent")) { reg.emplace<BGE::NavAgentComponent>(selectedEntity); }
@@ -390,6 +395,10 @@ int main() {
             auto& reg = activeScene.Registry();
             if (selectedEntity != entt::null && reg.valid(selectedEntity) && reg.all_of<BGE::TransformComponent>(selectedEntity)) {
                 auto& tc = reg.get<BGE::TransformComponent>(selectedEntity);
+        BGE::RenderViewportOverlays(
+            activeScene, viewportRenderer, selectedEntity,
+            showSkeletonGizmo, clickToMoveMode, hovered, vpPos, avail
+        );
                 ImGuizmo::SetOrthographic(false); ImGuizmo::SetDrawlist();
                 ImGuizmo::SetRect(vpPos.x, vpPos.y, avail.x, avail.y);
                 glm::mat4 view = viewportRenderer.GetViewMatrix();

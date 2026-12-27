@@ -87,6 +87,24 @@ int SkeletonData::FindClipIndex(const std::string& clipName) const {
     return 0;
 }
 
+std::vector<glm::vec3> SkeletonData::EvaluateBoneGlobalPositions(
+    float timeSec,
+    int clipIndex,
+    int prevClipIndex,
+    float prevTimeSec,
+    float blendAlpha
+) const {
+    size_t n = JointNodes.size();
+    std::vector<glm::vec3> positions(n, glm::vec3(0.0f));
+    if (!HasSkin || n == 0) return positions;
+    auto skinMats = EvaluateBoneMatrices(timeSec, clipIndex, prevClipIndex, prevTimeSec, blendAlpha);
+    for (size_t i = 0; i < n; ++i) {
+        glm::mat4 globalM = skinMats[i] * glm::inverse(InverseBindMatrices[i]);
+        positions[i] = glm::vec3(globalM[3]);
+    }
+    return positions;
+}
+
 std::vector<glm::mat4> SkeletonData::EvaluateBoneMatrices(
     float timeSec,
     int clipIndex,
