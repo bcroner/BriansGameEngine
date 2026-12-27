@@ -28,6 +28,7 @@ namespace fs = std::filesystem;
 #include <httplib.h>
 #include "generative_bridge/BriansEngineNarrativeBridge.hpp"
 #include "generative_bridge/BriansCinemaAssetLoader.hpp"
+#include "generative_bridge/DdgSceneRuntime.hpp"
 
 int main() {
     if (!glfwInit()) return -1;

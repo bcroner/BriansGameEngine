@@ -12,6 +12,7 @@
 #include "Physics/PhysicsWorld.hpp"
 #include "generative_bridge/BriansEngineNarrativeBridge.hpp"
 #include "generative_bridge/BriansCinemaAssetLoader.hpp"
+#include "generative_bridge/DdgSceneRuntime.hpp"
 
 int main(int argc, char** argv) {
     if (!glfwInit()) return -1;
