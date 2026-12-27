@@ -135,6 +135,7 @@ AssetGenResult AssetGeneratorBridge::GenerateSync(const AssetGenRequest& req) co
     payload["output_path"] = req.outputPath;
     payload["model"] = req.model;
     payload["auto_rig"] = req.autoRig;
+    payload["rig_type"] = req.rigType;
     payload["seed"] = req.seed;
 
     std::string rawBody = HttpRequest("POST", "/generate", payload.dump());

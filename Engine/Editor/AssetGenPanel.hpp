@@ -48,6 +48,8 @@ public:
         const char* models[] = { "triposr", "instantmesh", "trellis", "offline" };
         ImGui::Combo("3D Model", &m_ModelIdx, models, IM_ARRAYSIZE(models));
         ImGui::Checkbox("Auto-Rig + Walk/Idle Keyframes", &m_AutoRig);
+        const char* rigs[] = { "humanoid", "quadruped", "prop" };
+        if (m_AutoRig) ImGui::Combo("Rig Preset", &m_RigIdx, rigs, IM_ARRAYSIZE(rigs));
 
         bool isGenerating = m_PendingJob.valid();
         if (isGenerating) ImGui::BeginDisabled();
@@ -57,6 +59,7 @@ public:
             req.outputPath = std::filesystem::absolute(m_OutBuf).string();
             req.model = models[m_ModelIdx];
             req.autoRig = m_AutoRig;
+            req.rigType = rigs[m_RigIdx];
             m_StatusText = "Generating 3D mesh on bag-server...";
             m_PendingJob = m_Bridge.GenerateAsync(req);
         }
@@ -87,6 +90,7 @@ private:
     char m_OutBuf[256]{};
     int m_ModelIdx = 0;
     bool m_AutoRig = true;
+    int m_RigIdx = 0;
     std::string m_StatusText = "Auto-launching bag-server...";
     std::future<bool> m_BootFuture;
     std::future<AssetGenResult> m_PendingJob;

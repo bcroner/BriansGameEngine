@@ -292,6 +292,11 @@ int main() {
                 if (reg.all_of<BGE::AnimatorComponent>(selectedEntity)) {
                     auto& an = reg.get<BGE::AnimatorComponent>(selectedEntity);
                     if (ImGui::CollapsingHeader("Skeletal Animator", ImGuiTreeNodeFlags_DefaultOpen)) {
+                        const char* clips[] = { "Walk", "Idle" };
+                        if (ImGui::Combo("Animation Clip", &an.ClipIndex, clips, 2)) {
+                            an.ActiveClip = clips[an.ClipIndex];
+                            an.CurrentTime = 0.0f;
+                        }
                         ImGui::Checkbox("Playing", &an.Playing);
                         ImGui::SliderFloat("Speed", &an.PlaybackSpeed, 0.0f, 3.0f);
                         ImGui::SliderFloat("Timeline (s)", &an.CurrentTime, 0.0f, 10.0f);

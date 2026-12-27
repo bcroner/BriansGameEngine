@@ -11,6 +11,7 @@ struct AssetGenRequest {
     std::string outputPath = "Sandbox/GeneratedAssets/generated_asset.glb";
     std::string model = "triposr";
     bool autoRig = false;
+    std::string rigType = "humanoid";
     int seed = 42;
 };
 

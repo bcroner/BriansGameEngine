@@ -77,7 +77,7 @@ struct AudioSourceComponent {
     bool IsPlaying = false;
 };
 
-struct AnimatorComponent { float PlaybackSpeed = 1.0f; float CurrentTime = 0.0f; bool Playing = true; };
+struct AnimatorComponent { std::string ActiveClip = "Walk"; int ClipIndex = 0; float PlaybackSpeed = 1.0f; float CurrentTime = 0.0f; bool Playing = true; };
 struct RigidBodyComponent {
     enum class BodyType { Static = 0, Dynamic = 1 };
     BodyType Type = BodyType::Dynamic;
