@@ -11,16 +11,23 @@
 
 namespace BGE {
 
-std::vector<glm::mat4> SkeletonData::EvaluateBoneMatrices(float timeSec) const {
+std::vector<glm::mat4> SkeletonData::EvaluateBoneMatrices(float timeSec, int clipIndex) const {
+    const auto* activeChannels = &Channels;
+    float activeDuration = Duration;
+    if (!Clips.empty()) {
+        int clampedIdx = std::clamp(clipIndex, 0, static_cast<int>(Clips.size()) - 1);
+        activeChannels = &Clips[clampedIdx].Channels;
+        activeDuration = Clips[clampedIdx].Duration;
+    }
     size_t n = JointNodes.size();
     std::vector<glm::mat4> out(n, glm::mat4(1.0f));
     if (!HasSkin || n == 0) return out;
 
-    float t = (Duration > 0.0001f) ? std::fmod(std::max(0.0f, timeSec), Duration) : 0.0f;
+    float t = (activeDuration > 0.0001f) ? std::fmod(std::max(0.0f, timeSec), activeDuration) : 0.0f;
     auto trans = RestTranslations;
     auto rots = RestRotations;
 
-    for (const auto& ch : Channels) {
+    for (const auto& ch : *activeChannels) {
         if (ch.JointIndex < 0 || ch.JointIndex >= static_cast<int>(n)) continue;
         if (!ch.Translations.empty()) {
             trans[ch.JointIndex] = ch.Translations.back().Value;
@@ -159,8 +166,10 @@ MeshData GLBAssetLoader::LoadGLTFOrGLB(const std::string& filepath) {
                     if (skin.joints[cIdx] == child) result.Skeleton.ParentJoints[cIdx] = static_cast<int>(i);
             }
         }
-        if (!model.animations.empty()) {
-            const auto& anim = model.animations[0];
+        for (size_t aIdx = 0; aIdx < model.animations.size(); ++aIdx) {
+            const auto& anim = model.animations[aIdx];
+            AnimationClipData clip;
+            clip.Name = anim.name.empty() ? ("Clip_" + std::to_string(aIdx)) : anim.name;
             for (const auto& ch : anim.channels) {
                 int jIdx = -1;
                 for (size_t i = 0; i < jCount; ++i) if (skin.joints[i] == ch.target_node) jIdx = static_cast<int>(i);
@@ -175,12 +184,17 @@ MeshData GLBAssetLoader::LoadGLTFOrGLB(const std::string& filepath) {
 
                 JointChannel jc; jc.JointIndex = jIdx;
                 for (size_t k = 0; k < inAcc.count; ++k) {
-                    result.Skeleton.Duration = std::max(result.Skeleton.Duration, times[k]);
+                    clip.Duration = std::max(clip.Duration, times[k]);
                     if (ch.target_path == "translation") jc.Translations.push_back({times[k], {vals[k*3], vals[k*3+1], vals[k*3+2]}});
                     else if (ch.target_path == "rotation") jc.Rotations.push_back({times[k], glm::quat(vals[k*4+3], vals[k*4], vals[k*4+1], vals[k*4+2])});
                 }
-                result.Skeleton.Channels.push_back(std::move(jc));
+                clip.Channels.push_back(std::move(jc));
             }
+            if (aIdx == 0) {
+                result.Skeleton.Channels = clip.Channels;
+                result.Skeleton.Duration = clip.Duration;
+            }
+            result.Skeleton.Clips.push_back(std::move(clip));
         }
         result.Skeleton.HasSkin = true;
     }

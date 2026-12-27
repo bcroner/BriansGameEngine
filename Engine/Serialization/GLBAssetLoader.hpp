@@ -22,6 +22,12 @@ struct JointChannel {
     std::vector<AnimKeyQuat> Rotations;
 };
 
+struct AnimationClipData {
+    std::string Name;
+    std::vector<JointChannel> Channels;
+    float Duration = 0.0f;
+};
+
 struct SkeletonData {
     std::vector<int> JointNodes;
     std::vector<int> ParentJoints;
@@ -30,10 +36,11 @@ struct SkeletonData {
     std::vector<glm::quat> RestRotations;
     std::vector<glm::vec3> RestScales;
     std::vector<JointChannel> Channels;
+    std::vector<AnimationClipData> Clips;
     float Duration = 0.0f;
     bool HasSkin = false;
 
-    std::vector<glm::mat4> EvaluateBoneMatrices(float timeSec) const;
+    std::vector<glm::mat4> EvaluateBoneMatrices(float timeSec, int clipIndex = 0) const;
 };
 
 struct MeshData {

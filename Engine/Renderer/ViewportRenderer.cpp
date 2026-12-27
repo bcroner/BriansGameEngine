@@ -327,7 +327,7 @@ void ViewportRenderer::Render(Scene& scene, float deltaTime, bool isPlaying, Ter
         if (skinned) {
             auto& ac = scene.Registry().get<AnimatorComponent>(e);
             if (isPlaying && ac.Playing) ac.CurrentTime += deltaTime * ac.PlaybackSpeed;
-            auto bones = gm.skeleton.EvaluateBoneMatrices(ac.CurrentTime);
+            auto bones = gm.skeleton.EvaluateBoneMatrices(ac.CurrentTime, ac.ClipIndex);
             glUniformMatrix4fv(glGetUniformLocation(m_Shader, "uBones"), std::min(64, (int)bones.size()), GL_FALSE, glm::value_ptr(bones[0]));
         }
         glUniform1i(glGetUniformLocation(m_Shader, "uHasAlbedo"), gm.hasAlbedo ? 1 : 0); glUniform1i(glGetUniformLocation(m_Shader, "uHasNormal"), gm.hasNormal ? 1 : 0);
