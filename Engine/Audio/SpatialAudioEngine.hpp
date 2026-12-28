@@ -6,18 +6,6 @@
 
 namespace BGE {
 
-struct AudioSourceComponent {
-    std::string clipPath;
-    float volume = 1.0f;
-    float pitch = 1.0f;
-    float minDistance = 1.5f;
-    float maxDistance = 40.0f;
-    bool loop = false;
-    bool spatialize = true;
-    bool playOnStart = false;
-    uint32_t runtimeHandle = 0;
-};
-
 class SpatialAudioEngine {
 public:
     static SpatialAudioEngine& Get();

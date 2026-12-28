@@ -89,7 +89,7 @@ endif()
 include_directories(include)
 add_executable(BriansGameEditor Editor/main.cpp
     Engine/AI/AssetGeneratorBridge.cpp)
-target_link_libraries(BriansGameEditor PRIVATE BriansEngineCore imgui_lib)
+target_link_libraries(BriansGameEditor PRIVATE BGEAudioProfiler BriansEngineCore imgui_lib)
 
 add_executable(BriansGamePlayer Runtime/main.cpp)
 target_link_libraries(BriansGamePlayer PRIVATE BriansEngineCore glfw)

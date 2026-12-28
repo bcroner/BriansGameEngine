@@ -1,3 +1,6 @@
+#include "Editor/Panels/ProfilerPanel.hpp"
+#include "Engine/Audio/SpatialAudioEngine.hpp"
+#include <chrono>
 #include "../Engine/Editor/ViewportOverlays.hpp"
 #include "../Engine/Editor/AssetGenIntegration.hpp"
 #include "imgui.h"
@@ -31,6 +34,9 @@ namespace fs = std::filesystem;
 #include "generative_bridge/DdgSceneRuntime.hpp"
 
 int main() {
+    BGE::SpatialAudioEngine::Get().Initialize();
+    static BGE::ProfilerPanel s_ProfilerPanel;
+    static auto s_LastFrameTime = std::chrono::high_resolution_clock::now();
     if (!glfwInit()) return -1;
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
@@ -40,7 +46,8 @@ int main() {
 #endif
 
     GLFWwindow* window = glfwCreateWindow(1600, 960, "BriansGameEngine IDE (AGPL-3.0)", nullptr, nullptr);
-    if (!window) { glfwTerminate(); return -1; }
+    if (!window) { BGE::SpatialAudioEngine::Get().Shutdown();
+    glfwTerminate(); return -1; }
     glfwMakeContextCurrent(window);
     glfwSwapInterval(1);
 
@@ -524,7 +531,17 @@ int main() {
 
             static BGE::AssetGenPanel s_AssetGenPanel;
     BGE::SetupAndRenderAssetGenPanel(s_AssetGenPanel, activeScene, viewportRenderer);
-    ImGui::Render();
+    
+        {
+            auto now = std::chrono::high_resolution_clock::now();
+            float dtMs = std::chrono::duration<float, std::milli>(now - s_LastFrameTime).count();
+            s_LastFrameTime = now;
+            BGE::FrameProfileStats pStats{};
+            pStats.frameTimeMs = (dtMs > 0.01f && dtMs < 500.0f) ? dtMs : 16.67f;
+            s_ProfilerPanel.RecordFrame(pStats);
+            s_ProfilerPanel.OnImGuiRender();
+        }
+        ImGui::Render();
         int display_w, display_h;
         glfwGetFramebufferSize(window, &display_w, &display_h);
         glViewport(0, 0, display_w, display_h);
