@@ -1,0 +1,45 @@
+{
+  "prefabName": "PlayerHero",
+  "tag": "Player",
+  "transform": {
+    "position": [
+      0.0,
+      1.0,
+      0.0
+    ],
+    "rotation": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "scale": [
+      1.0,
+      1.8,
+      1.0
+    ]
+  },
+  "meshRenderer": {
+    "mesh": "Primitives/Capsule",
+    "albedo": [
+      0.15,
+      0.72,
+      0.98
+    ],
+    "metallic": 0.4,
+    "roughness": 0.25
+  },
+  "rigidBody": {
+    "type": 2,
+    "mass": 75.0,
+    "halfExtents": [
+      0.45,
+      0.9,
+      0.45
+    ],
+    "lockRotation": true
+  },
+  "csharpScript": {
+    "assembly": "Sandbox/ArenaWaveShooter/Scripts/CSharp/ArenaWaveShooter.dll",
+    "className": "ArenaWaveShooter.PlayerController"
+  }
+}

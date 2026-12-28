@@ -95,3 +95,35 @@ add_executable(BriansGamePlayer Runtime/main.cpp)
 target_link_libraries(BriansGamePlayer PRIVATE BriansEngineCore glfw)
 
 set_target_properties(BriansGameEditor PROPERTIES ENABLE_EXPORTS ON)
+
+
+# --- Spatial Audio & Profiler Library ---
+if(NOT EMSCRIPTEN)
+    add_library(BGEAudioProfiler STATIC
+        Engine/Audio/SpatialAudioEngine.cpp
+        Editor/Panels/ProfilerPanel.cpp
+    )
+    target_include_directories(BGEAudioProfiler PUBLIC
+        ${CMAKE_SOURCE_DIR}
+        ${CMAKE_SOURCE_DIR}/Engine
+        ${CMAKE_SOURCE_DIR}/ThirdParty/miniaudio
+        ${CMAKE_BINARY_DIR}/_deps/glm-src
+        ${CMAKE_BINARY_DIR}/_deps/imgui-src
+    )
+    target_link_libraries(BGEAudioProfiler PUBLIC glm imgui_lib)
+    if(APPLE)
+        target_link_libraries(BGEAudioProfiler PUBLIC "-framework AudioToolbox" "-framework CoreAudio" "-framework CoreFoundation")
+    elseif(UNIX)
+        target_link_libraries(BGEAudioProfiler PUBLIC pthread dl m)
+    endif()
+endif()
+
+
+# Patch sol2 optional<T&> on modern AppleClang / Clang 17+
+if(EXISTS "${CMAKE_BINARY_DIR}/_deps/sol2-src/include/sol/optional_implementation.hpp")
+    file(READ "${CMAKE_BINARY_DIR}/_deps/sol2-src/include/sol/optional_implementation.hpp" SOL2_OPT_SRC)
+    string(REPLACE "this->construct(std::forward<Args>(args)...);"
+                   "this->m_value = std::addressof(std::forward<Args>(args)...);"
+                   SOL2_OPT_SRC "${SOL2_OPT_SRC}")
+    file(WRITE "${CMAKE_BINARY_DIR}/_deps/sol2-src/include/sol/optional_implementation.hpp" "${SOL2_OPT_SRC}")
+endif()

@@ -1,0 +1,47 @@
+{
+  "prefabName": "PlasmaBolt",
+  "tag": "Projectile",
+  "transform": {
+    "position": [
+      0.0,
+      1.2,
+      0.0
+    ],
+    "rotation": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "scale": [
+      0.22,
+      0.22,
+      0.65
+    ]
+  },
+  "meshRenderer": {
+    "mesh": "Primitives/Cube",
+    "albedo": [
+      0.1,
+      0.98,
+      0.65
+    ],
+    "emissive": [
+      0.2,
+      2.5,
+      1.6
+    ],
+    "metallic": 0.0,
+    "roughness": 0.1
+  },
+  "rigidBody": {
+    "type": 1,
+    "mass": 0.5,
+    "halfExtents": [
+      0.15,
+      0.15,
+      0.35
+    ],
+    "isSensor": true
+  },
+  "luaScript": "Sandbox/ArenaWaveShooter/Scripts/Lua/plasma_bolt.lua"
+}
