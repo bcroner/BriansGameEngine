@@ -19,6 +19,14 @@
 
 namespace bge::cinema {
 
+
+struct CustomWorldAxiom {
+    std::string axiom_id = "AX_01";
+    std::string premise;
+    std::string propagated_rules_csv; // semicolon-separated rules
+    bool contradicts_baseline_physics = true;
+};
+
 struct DialogueCueEntry {
     int act = 1;
     std::string beat;
@@ -109,12 +117,25 @@ public:
         return true;
     }
 
+    static std::string EscapeJson(const std::string& raw) {
+        std::string out;
+        out.reserve(raw.size() + 8);
+        for (char c : raw) {
+            if (c == '"') out += "\\\"";
+            else if (c == '\\') out += "\\\\";
+            else if (c == '\n') out += " ";
+            else out += c;
+        }
+        return out;
+    }
+
     bool TriggerRegenerate(
         const std::string& preset,
         const OceanProfile& protag,
         const OceanProfile& antag,
         float illogicality_index,
-        const std::string& outcome = ""
+        const std::string& outcome = "",
+        const std::vector<CustomWorldAxiom>& axioms = {}
     ) {
         std::ostringstream json;
         json << "{"
@@ -128,9 +149,31 @@ public:
              << antag.extraversion << "," << antag.agreeableness << "," << antag.neuroticism << "\","
              << "\"lambda\":" << illogicality_index;
         if (!outcome.empty()) {
-            json << ",\"outcome\":\"" << outcome << "\"";
+            json << ",\"outcome\":\"" << EscapeJson(outcome) << "\"";
         }
-        json << "}";
+        json << ",\"axioms\":[";
+        for (size_t i = 0; i < axioms.size(); ++i) {
+            if (i > 0) json << ",";
+            json << "{"
+                 << "\"axiom_id\":\"" << EscapeJson(axioms[i].axiom_id) << "\","
+                 << "\"premise\":\"" << EscapeJson(axioms[i].premise) << "\","
+                 << "\"contradicts_baseline_physics\":" << (axioms[i].contradicts_baseline_physics ? "true" : "false") << ","
+                 << "\"propagated_rules\":[";
+            std::istringstream rstream(axioms[i].propagated_rules_csv);
+            std::string rule;
+            bool first_rule = true;
+            while (std::getline(rstream, rule, ';')) {
+                size_t start = rule.find_first_not_of(" \t");
+                if (start == std::string::npos) continue;
+                size_t end = rule.find_last_not_of(" \t");
+                std::string trimmed = rule.substr(start, end - start + 1);
+                if (!first_rule) json << ",";
+                json << "\"" << EscapeJson(trimmed) << "\"";
+                first_rule = false;
+            }
+            json << "]}";
+        }
+        json << "]}";
         std::string resp = HttpPost("/narrative/regenerate", json.str());
         if (resp.empty()) return false;
         return PollOnce();

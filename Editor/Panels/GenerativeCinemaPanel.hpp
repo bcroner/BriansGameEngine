@@ -1,3 +1,6 @@
+#include <cstdio>
+#include <cstring>
+#include <vector>
 #pragma once
 
 #include "../../Engine/Cinema/CinemaLiveSync.hpp"
@@ -88,11 +91,56 @@ private:
             ImGui::SliderFloat("Neuroticism##A", &antag_.neuroticism, 0.0f, 1.0f, "%.2f");
         }
 
+        if (ImGui::CollapsingHeader("Axis 2: Custom World Axioms", ImGuiTreeNodeFlags_DefaultOpen)) {
+            if (ImGui::Button("+ Add World Axiom")) {
+                char id_buf[16];
+                std::snprintf(id_buf, sizeof(id_buf), "AX_%02zu", custom_axioms_.size() + 1);
+                custom_axioms_.push_back({
+                    id_buf,
+                    "Telepathic lie detection works within 10 meters",
+                    "Negotiations occur via written terminals;Subordinates wear cognitive-static headsets",
+                    true
+                });
+            }
+
+            int remove_idx = -1;
+            for (size_t i = 0; i < custom_axioms_.size(); ++i) {
+                ImGui::PushID(static_cast<int>(i));
+                auto& ax = custom_axioms_[i];
+                ImGui::Separator();
+                ImGui::Text("Axiom %s", ax.axiom_id.c_str());
+                ImGui::SameLine();
+                ImGui::Checkbox("Breaks Physics", &ax.contradicts_baseline_physics);
+                ImGui::SameLine();
+                if (ImGui::SmallButton("Remove")) {
+                    remove_idx = static_cast<int>(i);
+                }
+
+                char premise_buf[256];
+                std::strncpy(premise_buf, ax.premise.c_str(), sizeof(premise_buf) - 1);
+                premise_buf[sizeof(premise_buf) - 1] = '\0';
+                if (ImGui::InputText("Premise", premise_buf, sizeof(premise_buf))) {
+                    ax.premise = premise_buf;
+                }
+
+                char rules_buf[512];
+                std::strncpy(rules_buf, ax.propagated_rules_csv.c_str(), sizeof(rules_buf) - 1);
+                rules_buf[sizeof(rules_buf) - 1] = '\0';
+                if (ImGui::InputText("Rules (; sep)", rules_buf, sizeof(rules_buf))) {
+                    ax.propagated_rules_csv = rules_buf;
+                }
+                ImGui::PopID();
+            }
+            if (remove_idx >= 0) {
+                custom_axioms_.erase(custom_axioms_.begin() + remove_idx);
+            }
+        }
+
         ImGui::Spacing();
         if (ImGui::Button("Regenerate Narrative", ImVec2(-1.0f, 32.0f))) {
             std::string chosen_outcome = (outcome_idx_ == 0) ? "" : outcomes[outcome_idx_];
             bool ok = live_sync_->TriggerRegenerate(
-                presets[preset_idx_], protag_, antag_, lambda_, chosen_outcome
+                presets[preset_idx_], protag_, antag_, lambda_, chosen_outcome, custom_axioms_
             );
             status_msg_ = ok
                 ? "Regenerated & synced live Two-Axis scene!"
@@ -170,6 +218,7 @@ private:
     float lambda_ = 0.35f;
     bge::cinema::OceanProfile protag_{0.65f, 0.12f, 0.70f, 0.35f, 0.30f};
     bge::cinema::OceanProfile antag_{0.80f, 0.92f, 0.55f, 0.05f, 0.20f};
+    std::vector<bge::cinema::CustomWorldAxiom> custom_axioms_;
     std::string status_msg_;
 };
 

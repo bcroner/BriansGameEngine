@@ -132,6 +132,7 @@ int main() {
     while (!glfwWindowShouldClose(window)) {
         glfwPollEvents();
         bge::ai::CinemaNpcEcsSystem::Update(activeScene, g_cinema_protag_ai, g_cinema_antag_ai, 0.016f);
+        if (g_cinema_sync.HasAsset()) { bge::ai::CinemaNpcEcsSystem::ApplyWorldConstraints(activeScene, g_cinema_sync.GetLatestAsset().narrative_matrix.propagated_constraints, 0.016f); }
         double now = glfwGetTime();
         float dt = static_cast<float>(now - lastTime);
         lastTime = now;

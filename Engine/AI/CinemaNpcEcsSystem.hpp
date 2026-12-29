@@ -11,6 +11,27 @@ namespace bge::ai {
 
 class CinemaNpcEcsSystem {
 public:
+    static void ApplyWorldConstraints(
+        BGE::Scene& scene,
+        const std::vector<std::string>& constraints,
+        float dt
+    ) {
+        bool low_gravity = false;
+        for (const auto& c : constraints) {
+            if (c.find("gravity") != std::string::npos || c.find("Gravity") != std::string::npos) {
+                low_gravity = true;
+            }
+        }
+        if (low_gravity) {
+            auto view = scene.Registry().view<BGE::CinemaCharacterComponent, BGE::TransformComponent>();
+            for (auto [entity, cc, tx] : view.each()) {
+                if (tx.Scale.x > 0.01f && tx.Position.y < 3.5f) {
+                    tx.Position.y += 0.6f * dt;
+                }
+            }
+        }
+    }
+
     static void Update(
         BGE::Scene& scene,
         const CinemaNpcController& protag_ai,
