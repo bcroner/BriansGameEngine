@@ -7,6 +7,9 @@
 #include <mutex>
 #include <cstdio>
 #include <cstdlib>
+#include <ifaddrs.h>
+#include <arpa/inet.h>
+#include <net/if.h>
 #include "AI/GenerativeGamingBridge.hpp"
 
 namespace BriansEngine::Editor {
@@ -14,6 +17,9 @@ namespace BriansEngine::Editor {
 class GenerativeGamingPanel {
 public:
     GenerativeGamingPanel() {
+        m_lanIp = DetectLocalLanIp();
+        m_controllerUrl = "http://" + m_lanIp + ":8081/controller";
+        m_tvUrl = "http://" + m_lanIp + ":8081/tv";
         m_running = true;
         m_poller = std::thread(&GenerativeGamingPanel::PollLoop, this);
     }
@@ -54,6 +60,24 @@ public:
             ImGui::TextColored(ImVec4(0.2f, 0.9f, 0.3f, 1.0f), "ONLINE (:8081)");
         } else {
             ImGui::TextColored(ImVec4(0.9f, 0.3f, 0.2f, 1.0f), "OFFLINE (:8081)");
+        }
+
+        ImGui::Separator();
+        ImGui::Text("LAN Streaming & Virtual Controller:");
+        ImGui::Text("Phone Gamepad:");
+        ImGui::SameLine();
+        ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "%s", m_controllerUrl.c_str());
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Copy Pad URL")) {
+            ImGui::SetClipboardText(m_controllerUrl.c_str());
+        }
+
+        ImGui::Text("TV Receiver:  ");
+        ImGui::SameLine();
+        ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "%s", m_tvUrl.c_str());
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Copy TV URL")) {
+            ImGui::SetClipboardText(m_tvUrl.c_str());
         }
 
         ImGui::Separator();
@@ -100,6 +124,26 @@ public:
     }
 
 private:
+    static std::string DetectLocalLanIp() {
+        struct ifaddrs* ifAddrStruct = nullptr;
+        std::string detected = "127.0.0.1";
+        if (getifaddrs(&ifAddrStruct) == 0) {
+            for (struct ifaddrs* ifa = ifAddrStruct; ifa != nullptr; ifa = ifa->ifa_next) {
+                if (!ifa->ifa_addr) continue;
+                if (ifa->ifa_addr->sa_family == AF_INET && !(ifa->ifa_flags & IFF_LOOPBACK)) {
+                    char addrBuf[INET_ADDRSTRLEN];
+                    void* tmpAddrPtr = &((struct sockaddr_in*)ifa->ifa_addr)->sin_addr;
+                    if (inet_ntop(AF_INET, tmpAddrPtr, addrBuf, INET_ADDRSTRLEN)) {
+                        detected = addrBuf;
+                        if (std::string(ifa->ifa_name).find("en") == 0) break;
+                    }
+                }
+            }
+            freeifaddrs(ifAddrStruct);
+        }
+        return detected;
+    }
+
     static float ExtractJsonFloat(const std::string& json, const std::string& key, float fallback) {
         size_t pos = json.find("\"" + key + "\":");
         if (pos == std::string::npos) return fallback;
@@ -137,6 +181,9 @@ private:
         }
     }
 
+    std::string m_lanIp;
+    std::string m_controllerUrl;
+    std::string m_tvUrl;
     std::atomic<bool> m_running{false};
     std::thread m_poller;
     std::mutex m_mutex;
