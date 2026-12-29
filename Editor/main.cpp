@@ -46,7 +46,8 @@ int main() {
     g_cinema_sync.Start();
     bge::cinema::ViewportFrameStreamer g_viewport_streamer("127.0.0.1", 8080, 12);
     g_viewport_streamer.Start();
-    bge::editor::GenerativeCinemaPanel g_cinema_panel(&g_cinema_sync);
+    bge::cinema::CinemaDirectorCamera g_director_cam;
+    bge::editor::GenerativeCinemaPanel g_cinema_panel(&g_cinema_sync, &g_director_cam);
 
     BGE::SpatialAudioEngine::Get().Initialize();
     static BGE::ProfilerPanel s_ProfilerPanel;
@@ -136,6 +137,7 @@ int main() {
             auto live_asset = g_cinema_sync.GetLatestAsset();
             bge::ai::CinemaNpcEcsSystem::ApplyWorldConstraints(activeScene, live_asset.narrative_matrix.propagated_constraints, 0.016f);
             bge::ai::CinemaNpcEcsSystem::EnforceBigArchTrajectories(activeScene, live_asset, 0.016f);
+            g_director_cam.Update(activeScene, live_asset, 0.016f);
         }
         double now = glfwGetTime();
         float dt = static_cast<float>(now - lastTime);

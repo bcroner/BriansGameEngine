@@ -1,3 +1,4 @@
+#include "../Engine/Cinema/CinemaDirectorCamera.hpp"
 #include "../Engine/Cinema/ViewportFrameStreamer.hpp"
 #include "../Engine/AI/CinemaNpcEcsSystem.hpp"
 #include "../Engine/Cinema/CinemaLiveSync.hpp"
@@ -25,6 +26,7 @@ int main(int argc, char** argv) {
     g_runtime_cinema_sync.RegisterNpcController("protagonist", &g_runtime_protag_ai);
     g_runtime_cinema_sync.RegisterNpcController("antagonist", &g_runtime_antag_ai);
     g_runtime_cinema_sync.Start();
+    bge::cinema::CinemaDirectorCamera g_runtime_director_cam;
     bge::cinema::ViewportFrameStreamer g_runtime_streamer("127.0.0.1", 8080, 12);
     g_runtime_streamer.Start();
 

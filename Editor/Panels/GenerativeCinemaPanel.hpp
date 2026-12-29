@@ -1,3 +1,4 @@
+#include "../../Engine/Cinema/CinemaDirectorCamera.hpp"
 #include <cstdlib>
 #include <ctime>
 #include <cstdio>
@@ -13,8 +14,8 @@ namespace bge::editor {
 
 class GenerativeCinemaPanel {
 public:
-    explicit GenerativeCinemaPanel(bge::cinema::CinemaLiveSync* live_sync)
-        : live_sync_(live_sync) {}
+    explicit GenerativeCinemaPanel(bge::cinema::CinemaLiveSync* live_sync, bge::cinema::CinemaDirectorCamera* dir_cam = nullptr)
+        : live_sync_(live_sync), director_cam_(dir_cam) {}
 
     void Render() {
         if (!ImGui::Begin("Generative Cinema")) {
@@ -138,6 +139,21 @@ private:
             }
         }
 
+        if (director_cam_) {
+            bool cam_on = director_cam_->IsEnabled();
+            if (ImGui::Checkbox("AI Director Camera (Act Framing & Victor Snap)", &cam_on)) {
+                director_cam_->SetEnabled(cam_on);
+            }
+            const char* shot_name = "Disabled";
+            switch (director_cam_->GetCurrentShot()) {
+                case bge::cinema::DirectorShotMode::Act1_WideEstablishing: shot_name = "Act I: Wide Establishing"; break;
+                case bge::cinema::DirectorShotMode::Act2_TenseConfrontation: shot_name = "Act II: Tight Confrontation + Dutch Tilt"; break;
+                case bge::cinema::DirectorShotMode::Act3_VictorHeroFraming: shot_name = "Act III: Victor Hero Power Shot"; break;
+                default: break;
+            }
+            ImGui::Text("Director Shot: %s | Focus: %s", shot_name, director_cam_->GetFocalTargetRole().c_str());
+        }
+
         ImGui::Checkbox("Forbid Traditional Hero Victory", &forbid_hero_win_);
         ImGui::SameLine();
         if (ImGui::Button("Permute Random Big Arch")) {
@@ -243,6 +259,7 @@ private:
     }
 
     bge::cinema::CinemaLiveSync* live_sync_ = nullptr;
+    bge::cinema::CinemaDirectorCamera* director_cam_ = nullptr;
     bool initialized_from_server_ = false;
     bool forbid_hero_win_ = true;
     int preset_idx_ = 0;
