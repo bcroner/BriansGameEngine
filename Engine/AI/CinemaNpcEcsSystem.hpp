@@ -76,6 +76,46 @@ public:
         }
     }
 
+    static void SpawnEnsembleCast(BGE::Scene& scene, const bge::cinema::CinemaSceneAsset& asset) {
+        auto& reg = scene.Registry();
+        const auto& members = asset.narrative_matrix.cast_roster.members;
+        for (size_t i = 0; i < members.size(); ++i) {
+            const auto& m = members[i];
+            bool exists = false;
+            auto view = reg.view<BGE::TagComponent>();
+            for (auto [e, t] : view.each()) {
+                if (t.Tag == m.display_name || t.Tag == m.character_id) {
+                    exists = true;
+                    break;
+                }
+            }
+            if (exists) continue;
+
+            entt::entity ent = scene.CreateEntity(m.display_name);
+            auto& tx = reg.get<BGE::TransformComponent>(ent);
+            float angle = static_cast<float>(i) * 1.25f;
+            float radius = (m.narrative_slot == "protagonist" || m.narrative_slot == "antagonist") ? 5.0f : 8.5f;
+            tx.Position = glm::vec3(std::cos(angle) * radius, 0.5f, std::sin(angle) * radius);
+            tx.Scale = glm::vec3(1.0f);
+
+            std::string role = (m.narrative_slot == "antagonist") ? "antagonist"
+                             : (m.narrative_slot == "protagonist") ? "protagonist"
+                             : "custom";
+            bool sync_live = (m.narrative_slot == "protagonist" || m.narrative_slot == "antagonist");
+            reg.emplace<BGE::CinemaCharacterComponent>(
+                ent,
+                role,
+                sync_live,
+                asset.engine_directives.allow_lethal_npc_resolution,
+                m.ocean.openness,
+                m.ocean.conscientiousness,
+                m.ocean.extraversion,
+                m.ocean.agreeableness,
+                m.ocean.neuroticism
+            );
+        }
+    }
+
     static void EnforceBigArchTrajectories(
         BGE::Scene& scene,
         const bge::cinema::CinemaSceneAsset& asset,
@@ -116,8 +156,16 @@ public:
             if (is_protag) {
                 tx.Scale = glm::vec3(0.0f);
             } else if (is_antag && tx.Scale.x > 0.01f) {
-                // Transfer narrative focus to surviving Antagonist
-                tx.Scale = glm::vec3(1.25f);
+                tx.Scale = glm::vec3(1.20f);
+            }
+            // Promote designated successor to active protagonist role if present in cast
+            const std::string& succ_name = asset.narrative_matrix.cast_roster.designated_successor_name;
+            if (!succ_name.empty() && tag_comp.Tag == succ_name && tx.Scale.x > 0.01f) {
+                if (reg.all_of<BGE::CinemaCharacterComponent>(entity)) {
+                    auto& succ_cc = reg.get<BGE::CinemaCharacterComponent>(entity);
+                    succ_cc.Role = "protagonist";
+                    tx.Scale = glm::vec3(1.15f);
+                }
             }
         }
     }

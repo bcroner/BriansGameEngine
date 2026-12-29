@@ -25,6 +25,26 @@ struct ThreeActBeat {
 };
 
 
+
+struct CastMemberData {
+    std::string character_id;
+    std::string display_name;
+    std::string faction;
+    std::string narrative_slot;
+    int succession_rank = 10;
+    bool alive = true;
+    OceanProfile ocean;
+};
+
+struct CastRosterData {
+    int cast_count = 0;
+    std::string active_focal_id = "char_protag_01";
+    std::string designated_successor_id;
+    std::string designated_successor_name;
+    std::string handoff_trigger = "NONE";
+    std::vector<CastMemberData> members;
+};
+
 struct BigArchData {
     std::string protagonist_trajectory = "TRIUMPH_ASCENDANT";
     std::string antagonist_trajectory = "SHATTERED_DEFEAT";
@@ -49,6 +69,7 @@ struct NarrativeMatrixData {
     std::vector<std::string> propagated_constraints;
     std::vector<ThreeActBeat> three_act_beats;
     BigArchData big_arch;
+    CastRosterData cast_roster;
 };
 
 struct EngineDirectives {
@@ -127,6 +148,16 @@ public:
                 ExtractBool(arch_obj, "conflict_overcome", true);
             asset.narrative_matrix.big_arch.arch_signature =
                 ExtractString(arch_obj, "arch_signature");
+        }
+
+        std::string cast_obj = ExtractObject(matrix_obj, "cast_roster");
+        if (!cast_obj.empty()) {
+            asset.narrative_matrix.cast_roster.cast_count = ExtractInt(cast_obj, "cast_count", 0);
+            asset.narrative_matrix.cast_roster.active_focal_id = ExtractString(cast_obj, "active_focal_id");
+            asset.narrative_matrix.cast_roster.designated_successor_id = ExtractString(cast_obj, "designated_successor_id");
+            asset.narrative_matrix.cast_roster.designated_successor_name = ExtractString(cast_obj, "designated_successor_name");
+            asset.narrative_matrix.cast_roster.handoff_trigger = ExtractString(cast_obj, "handoff_trigger");
+            asset.narrative_matrix.cast_roster.members = ParseCastMembers(ExtractArray(cast_obj, "members"));
         }
 
         std::string directives_obj = ExtractObject(json, "engine_directives");
@@ -281,6 +312,32 @@ private:
         p.agreeableness = ExtractFloat(obj, "agreeableness", 0.5f);
         p.neuroticism = ExtractFloat(obj, "neuroticism", 0.5f);
         return p;
+    }
+
+    static std::vector<CastMemberData> ParseCastMembers(const std::string& arr) {
+        std::vector<CastMemberData> out;
+        if (arr.size() < 2) return out;
+        size_t pos = 1;
+        while (pos < arr.size() - 1) {
+            pos = SkipWhitespace(arr, pos);
+            if (arr[pos] == '{') {
+                std::string obj = ExtractBalancedBlock(arr, pos, '{', '}');
+                if (obj.empty()) break;
+                CastMemberData m;
+                m.character_id = ExtractString(obj, "character_id");
+                m.display_name = ExtractString(obj, "display_name");
+                m.faction = ExtractString(obj, "faction");
+                m.narrative_slot = ExtractString(obj, "narrative_slot");
+                m.succession_rank = ExtractInt(obj, "succession_rank", 10);
+                m.alive = ExtractBool(obj, "alive", true);
+                m.ocean = ParseOcean(ExtractObject(obj, "ocean"));
+                out.push_back(std::move(m));
+                pos += obj.size();
+            } else {
+                ++pos;
+            }
+        }
+        return out;
     }
 
     static std::vector<ThreeActBeat> ParseBeats(const std::string& arr) {

@@ -1,3 +1,4 @@
+#include <functional>
 #include "../../Engine/Cinema/CinemaDirectorCamera.hpp"
 #include <cstdlib>
 #include <ctime>
@@ -16,6 +17,8 @@ class GenerativeCinemaPanel {
 public:
     explicit GenerativeCinemaPanel(bge::cinema::CinemaLiveSync* live_sync, bge::cinema::CinemaDirectorCamera* dir_cam = nullptr)
         : live_sync_(live_sync), director_cam_(dir_cam) {}
+
+    std::function<void(const bge::cinema::CinemaSceneAsset&)> OnSpawnEnsembleCast;
 
     void Render() {
         if (!ImGui::Begin("Generative Cinema")) {
@@ -211,6 +214,25 @@ private:
             if (ImGui::CollapsingHeader("Axis 2: Propagated World Constraints")) {
                 for (const auto& rule : asset.narrative_matrix.propagated_constraints) {
                     ImGui::BulletText("%s", rule.c_str());
+                }
+            }
+
+            if (ImGui::CollapsingHeader("Ensemble Cast & Succession Registry", ImGuiTreeNodeFlags_DefaultOpen)) {
+                const auto& roster = asset.narrative_matrix.cast_roster;
+                ImGui::Text("Cast Size: %d | Handoff Trigger: %s",
+                            roster.cast_count, roster.handoff_trigger.c_str());
+                if (!roster.designated_successor_name.empty()) {
+                    ImGui::TextColored(ImVec4(0.95f, 0.75f, 0.30f, 1.0f),
+                                       "Designated Successor: %s", roster.designated_successor_name.c_str());
+                }
+                if (OnSpawnEnsembleCast && ImGui::Button("Spawn Ensemble Cast into 3D Scene", ImVec2(-1.0f, 26.0f))) {
+                    OnSpawnEnsembleCast(asset);
+                }
+                for (const auto& m : roster.members) {
+                    ImGui::BulletText("[%s | %s] %s (O:%.2f C:%.2f E:%.2f A:%.2f N:%.2f)",
+                                      m.faction.c_str(), m.narrative_slot.c_str(), m.display_name.c_str(),
+                                      m.ocean.openness, m.ocean.conscientiousness, m.ocean.extraversion,
+                                      m.ocean.agreeableness, m.ocean.neuroticism);
                 }
             }
         } else {

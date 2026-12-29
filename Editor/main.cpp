@@ -567,6 +567,7 @@ int main() {
             s_ProfilerPanel.RecordFrame(pStats);
             s_ProfilerPanel.OnImGuiRender();
         }
+        g_cinema_panel.OnSpawnEnsembleCast = [&](const bge::cinema::CinemaSceneAsset& a) { bge::ai::CinemaNpcEcsSystem::SpawnEnsembleCast(activeScene, a); };
         g_cinema_panel.Render();
         ImGui::Render();
         int display_w, display_h;
