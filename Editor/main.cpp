@@ -1,3 +1,4 @@
+#include "../Engine/Cinema/SpatialAudioBridge.hpp"
 #include "../Engine/Cinema/ViewportFrameStreamer.hpp"
 #include "../Engine/AI/CinemaNpcEcsSystem.hpp"
 #include "Panels/GenerativeCinemaPanel.hpp"
@@ -46,6 +47,8 @@ int main() {
     g_cinema_sync.Start();
     bge::cinema::ViewportFrameStreamer g_viewport_streamer("127.0.0.1", 8080, 12);
     g_viewport_streamer.Start();
+    bge::cinema::SpatialAudioBridge g_spatial_bridge("127.0.0.1", 8080, 10);
+    g_spatial_bridge.Start();
     bge::cinema::CinemaDirectorCamera g_director_cam;
     bge::editor::GenerativeCinemaPanel g_cinema_panel(&g_cinema_sync, &g_director_cam);
 
@@ -406,6 +409,7 @@ int main() {
         if (g_director_cam.IsEnabled() && g_cinema_sync.HasAsset() && !rmb) {
             viewportRenderer.SetCameraPose(g_director_cam.GetCameraPosition(), g_director_cam.GetLookTarget());
         }
+        g_spatial_bridge.UpdateFromScene(activeScene, viewportRenderer.GetCameraPosition(), viewportRenderer.GetCameraForward());
         ImGui::Image((ImTextureID)(intptr_t)viewportRenderer.GetColorAttachment(), avail, ImVec2(0, 1), ImVec2(1, 0));
         if (sculptMode && hovered && ImGui::IsMouseDown(ImGuiMouseButton_Left) && !ImGuizmo::IsUsing()) {
             ImVec2 mp = ImGui::GetMousePos();
@@ -590,6 +594,7 @@ int main() {
     ImGui::DestroyContext();
     glfwDestroyWindow(window);
     glfwTerminate();
+    g_spatial_bridge.Stop();
     g_viewport_streamer.Stop();
     g_cinema_sync.Stop();
     return 0;
