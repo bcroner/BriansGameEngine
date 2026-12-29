@@ -1,3 +1,4 @@
+#include "Panels/GenerativeCinemaPanel.hpp"
 #include "Editor/Panels/ProfilerPanel.hpp"
 #include "Engine/Audio/SpatialAudioEngine.hpp"
 #include <chrono>
@@ -34,6 +35,15 @@ namespace fs = std::filesystem;
 #include "generative_bridge/DdgSceneRuntime.hpp"
 
 int main() {
+
+    bge::cinema::CinemaLiveSync g_cinema_sync("127.0.0.1", 8080, 500);
+    bge::ai::CinemaNpcController g_cinema_protag_ai;
+    bge::ai::CinemaNpcController g_cinema_antag_ai;
+    g_cinema_sync.RegisterNpcController("protagonist", &g_cinema_protag_ai);
+    g_cinema_sync.RegisterNpcController("antagonist", &g_cinema_antag_ai);
+    g_cinema_sync.Start();
+    bge::editor::GenerativeCinemaPanel g_cinema_panel(&g_cinema_sync);
+
     BGE::SpatialAudioEngine::Get().Initialize();
     static BGE::ProfilerPanel s_ProfilerPanel;
     static auto s_LastFrameTime = std::chrono::high_resolution_clock::now();
@@ -541,6 +551,7 @@ int main() {
             s_ProfilerPanel.RecordFrame(pStats);
             s_ProfilerPanel.OnImGuiRender();
         }
+        g_cinema_panel.Render();
         ImGui::Render();
         int display_w, display_h;
         glfwGetFramebufferSize(window, &display_w, &display_h);
@@ -557,5 +568,6 @@ int main() {
     ImGui::DestroyContext();
     glfwDestroyWindow(window);
     glfwTerminate();
+    g_cinema_sync.Stop();
     return 0;
 }

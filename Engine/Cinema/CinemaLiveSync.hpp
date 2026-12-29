@@ -6,6 +6,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstring>
+#include <sstream>
 #include <functional>
 #include <mutex>
 #include <netdb.h>
@@ -88,6 +89,33 @@ public:
         return true;
     }
 
+    bool TriggerRegenerate(
+        const std::string& preset,
+        const OceanProfile& protag,
+        const OceanProfile& antag,
+        float illogicality_index,
+        const std::string& outcome = ""
+    ) {
+        std::ostringstream json;
+        json << "{"
+             << "\"scene_id\":\"gcc_editor_live\","
+             << "\"preset\":\"" << preset << "\","
+             << "\"protagonist_ocean\":\""
+             << protag.openness << "," << protag.conscientiousness << ","
+             << protag.extraversion << "," << protag.agreeableness << "," << protag.neuroticism << "\","
+             << "\"antagonist_ocean\":\""
+             << antag.openness << "," << antag.conscientiousness << ","
+             << antag.extraversion << "," << antag.agreeableness << "," << antag.neuroticism << "\","
+             << "\"lambda\":" << illogicality_index;
+        if (!outcome.empty()) {
+            json << ",\"outcome\":\"" << outcome << "\"";
+        }
+        json << "}";
+        std::string resp = HttpPost("/narrative/regenerate", json.str());
+        if (resp.empty()) return false;
+        return PollOnce();
+    }
+
     CinemaSceneAsset GetLatestAsset() const {
         std::lock_guard<std::mutex> lock(mutex_);
         return latest_asset_;
@@ -108,6 +136,54 @@ private:
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(poll_interval_ms_));
         }
+    }
+
+    std::string HttpPost(const std::string& path, const std::string& body) const {
+        struct addrinfo hints {};
+        hints.ai_family = AF_UNSPEC;
+        hints.ai_socktype = SOCK_STREAM;
+
+        struct addrinfo* res = nullptr;
+        std::string port_str = std::to_string(port_);
+        if (getaddrinfo(host_.c_str(), port_str.c_str(), &hints, &res) != 0 || !res) {
+            return "";
+        }
+
+        int sock = -1;
+        for (struct addrinfo* p = res; p != nullptr; p = p->ai_next) {
+            sock = socket(p->ai_family, p->ai_socktype, p->ai_protocol);
+            if (sock < 0) continue;
+            if (connect(sock, p->ai_addr, p->ai_addrlen) == 0) break;
+            close(sock);
+            sock = -1;
+        }
+        freeaddrinfo(res);
+        if (sock < 0) return "";
+
+        std::string req =
+            "POST " + path + " HTTP/1.1\r\n"
+            "Host: " + host_ + ":" + port_str + "\r\n"
+            "Content-Type: application/json\r\n"
+            "Content-Length: " + std::to_string(body.size()) + "\r\n"
+            "Connection: close\r\n\r\n" + body;
+
+        if (send(sock, req.data(), req.size(), 0) < 0) {
+            close(sock);
+            return "";
+        }
+
+        std::string response;
+        char buf[4096];
+        ssize_t n = 0;
+        while ((n = recv(sock, buf, sizeof(buf), 0)) > 0) {
+            response.append(buf, static_cast<size_t>(n));
+        }
+        close(sock);
+
+        size_t header_end = response.find("\r\n\r\n");
+        if (header_end == std::string::npos) return "";
+        if (response.find("200 OK") == std::string::npos) return "";
+        return response.substr(header_end + 4);
     }
 
     std::string HttpGet(const std::string& path) const {

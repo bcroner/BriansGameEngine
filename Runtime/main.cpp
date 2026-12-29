@@ -1,3 +1,4 @@
+#include "../Engine/Cinema/CinemaLiveSync.hpp"
 #define GL_SILENCE_DEPRECATION
 #include <OpenGL/gl3.h>
 #include <GLFW/glfw3.h>
@@ -15,6 +16,14 @@
 #include "generative_bridge/DdgSceneRuntime.hpp"
 
 int main(int argc, char** argv) {
+
+    bge::cinema::CinemaLiveSync g_runtime_cinema_sync("127.0.0.1", 8080, 500);
+    bge::ai::CinemaNpcController g_runtime_protag_ai;
+    bge::ai::CinemaNpcController g_runtime_antag_ai;
+    g_runtime_cinema_sync.RegisterNpcController("protagonist", &g_runtime_protag_ai);
+    g_runtime_cinema_sync.RegisterNpcController("antagonist", &g_runtime_antag_ai);
+    g_runtime_cinema_sync.Start();
+
     if (!glfwInit()) return -1;
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
@@ -77,5 +86,6 @@ int main(int argc, char** argv) {
     physicsWorld.OnPlayStop(activeScene);
     glfwDestroyWindow(window);
     glfwTerminate();
+    g_runtime_cinema_sync.Stop();
     return 0;
 }
