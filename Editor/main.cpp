@@ -1,4 +1,5 @@
 #include "../Engine/Cinema/SpatialAudioBridge.hpp"
+#include "Panels/GenerativeGamingPanel.hpp"
 #include "Engine/AI/GenerativeGamingBridge.hpp"
 #include "../Engine/Cinema/ViewportFrameStreamer.hpp"
 #include "../Engine/AI/CinemaNpcEcsSystem.hpp"
@@ -40,6 +41,7 @@ namespace fs = std::filesystem;
 
 int main() {
     BriansEngine::AI::GenerativeGamingBridge::Get().Start("http://127.0.0");
+    BriansEngine::Editor::GenerativeGamingPanel generativeGamingPanel;
 
 
     bge::cinema::CinemaLiveSync g_cinema_sync("127.0.0.1", 8080, 500);
@@ -576,6 +578,7 @@ int main() {
         }
         g_cinema_panel.OnSpawnEnsembleCast = [&](const bge::cinema::CinemaSceneAsset& a) { bge::ai::CinemaNpcEcsSystem::SpawnEnsembleCast(activeScene, a); };
         g_cinema_panel.Render();
+                generativeGamingPanel.OnImGuiRender();
         ImGui::Render();
         int display_w, display_h;
         glfwGetFramebufferSize(window, &display_w, &display_h);
