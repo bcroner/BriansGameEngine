@@ -24,6 +24,16 @@ struct ThreeActBeat {
     std::string summary;
 };
 
+
+struct BigArchData {
+    std::string protagonist_trajectory = "TRIUMPH_ASCENDANT";
+    std::string antagonist_trajectory = "SHATTERED_DEFEAT";
+    std::string resolution_state = "PROTAGONIST_PREVAILS";
+    bool protagonist_survives = true;
+    bool conflict_overcome = true;
+    std::string arch_signature;
+};
+
 struct NarrativeMatrixData {
     std::string archetype;
     std::string terminal_outcome;
@@ -38,10 +48,13 @@ struct NarrativeMatrixData {
     std::string world_logic_hash;
     std::vector<std::string> propagated_constraints;
     std::vector<ThreeActBeat> three_act_beats;
+    BigArchData big_arch;
 };
 
 struct EngineDirectives {
     bool allow_lethal_npc_resolution = true;
+    bool protagonist_survives = true;
+    bool conflict_overcome = true;
     std::string enforce_world_logic_hash;
 };
 
@@ -100,11 +113,31 @@ public:
         asset.narrative_matrix.three_act_beats =
             ParseBeats(ExtractArray(matrix_obj, "three_act_beats"));
 
+        std::string arch_obj = ExtractObject(matrix_obj, "big_arch_permutation");
+        if (!arch_obj.empty()) {
+            asset.narrative_matrix.big_arch.protagonist_trajectory =
+                ExtractString(arch_obj, "protagonist_trajectory");
+            asset.narrative_matrix.big_arch.antagonist_trajectory =
+                ExtractString(arch_obj, "antagonist_trajectory");
+            asset.narrative_matrix.big_arch.resolution_state =
+                ExtractString(arch_obj, "resolution_state");
+            asset.narrative_matrix.big_arch.protagonist_survives =
+                ExtractBool(arch_obj, "protagonist_survives", true);
+            asset.narrative_matrix.big_arch.conflict_overcome =
+                ExtractBool(arch_obj, "conflict_overcome", true);
+            asset.narrative_matrix.big_arch.arch_signature =
+                ExtractString(arch_obj, "arch_signature");
+        }
+
         std::string directives_obj = ExtractObject(json, "engine_directives");
         asset.engine_directives.allow_lethal_npc_resolution =
             ExtractBool(directives_obj, "allow_lethal_npc_resolution", true);
         asset.engine_directives.enforce_world_logic_hash =
             ExtractString(directives_obj, "enforce_world_logic_hash");
+        asset.engine_directives.protagonist_survives =
+            ExtractBool(directives_obj, "protagonist_survives", asset.narrative_matrix.big_arch.protagonist_survives);
+        asset.engine_directives.conflict_overcome =
+            ExtractBool(directives_obj, "conflict_overcome", asset.narrative_matrix.big_arch.conflict_overcome);
 
         return asset;
     }

@@ -32,6 +32,52 @@ public:
         }
     }
 
+    static void EnforceBigArchTrajectories(
+        BGE::Scene& scene,
+        const bge::cinema::CinemaSceneAsset& asset,
+        float dt
+    ) {
+        static std::string last_arch_sig;
+        static float arch_elapsed_sec = 0.0f;
+
+        const auto& arch = asset.narrative_matrix.big_arch;
+        if (arch.arch_signature != last_arch_sig) {
+            last_arch_sig = arch.arch_signature;
+            arch_elapsed_sec = 0.0f;
+        }
+        arch_elapsed_sec += dt;
+
+        bool early_decap = (arch.protagonist_trajectory == "EARLY_DECAPITATION");
+        bool doomed_protag = (!arch.protagonist_survives || !asset.engine_directives.protagonist_survives);
+
+        // Eliminate Protagonist at 3.5s (Act II midpoint) on EARLY_DECAPITATION, or at 7.5s on terminal non-survival
+        bool trigger_elimination =
+            (early_decap && arch_elapsed_sec >= 3.5f) ||
+            (doomed_protag && arch_elapsed_sec >= 7.5f);
+
+        if (!trigger_elimination) return;
+
+        auto& reg = scene.Registry();
+        auto view = reg.view<BGE::TagComponent, BGE::TransformComponent>();
+        for (auto [entity, tag_comp, tx] : view.each()) {
+            bool is_protag = (tag_comp.Tag == "Protagonist" || tag_comp.Tag == "PlayerHero");
+            bool is_antag = (tag_comp.Tag == "Antagonist" || tag_comp.Tag == "SeekerDrone");
+
+            if (reg.all_of<BGE::CinemaCharacterComponent>(entity)) {
+                const auto& cc = reg.get<BGE::CinemaCharacterComponent>(entity);
+                if (cc.Role == "protagonist") is_protag = true;
+                if (cc.Role == "antagonist") is_antag = true;
+            }
+
+            if (is_protag) {
+                tx.Scale = glm::vec3(0.0f);
+            } else if (is_antag && tx.Scale.x > 0.01f) {
+                // Transfer narrative focus to surviving Antagonist
+                tx.Scale = glm::vec3(1.25f);
+            }
+        }
+    }
+
     static void Update(
         BGE::Scene& scene,
         const CinemaNpcController& protag_ai,
