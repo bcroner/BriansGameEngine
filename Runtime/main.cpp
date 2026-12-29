@@ -1,3 +1,4 @@
+#include "../Engine/AI/CinemaNpcEcsSystem.hpp"
 #include "../Engine/Cinema/CinemaLiveSync.hpp"
 #define GL_SILENCE_DEPRECATION
 #include <OpenGL/gl3.h>
@@ -61,6 +62,7 @@ int main(int argc, char** argv) {
 
     while (!glfwWindowShouldClose(window)) {
         glfwPollEvents();
+        bge::ai::CinemaNpcEcsSystem::Update(activeScene, g_runtime_protag_ai, g_runtime_antag_ai, 0.016f);
         double now = glfwGetTime();
         float dt = static_cast<float>(now - lastTime);
         lastTime = now;

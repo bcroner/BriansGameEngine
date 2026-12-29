@@ -1,3 +1,4 @@
+#include "../Engine/AI/CinemaNpcEcsSystem.hpp"
 #include "Panels/GenerativeCinemaPanel.hpp"
 #include "Editor/Panels/ProfilerPanel.hpp"
 #include "Engine/Audio/SpatialAudioEngine.hpp"
@@ -127,6 +128,7 @@ int main() {
 
     while (!glfwWindowShouldClose(window)) {
         glfwPollEvents();
+        bge::ai::CinemaNpcEcsSystem::Update(activeScene, g_cinema_protag_ai, g_cinema_antag_ai, 0.016f);
         double now = glfwGetTime();
         float dt = static_cast<float>(now - lastTime);
         lastTime = now;
