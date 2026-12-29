@@ -93,8 +93,10 @@ public:
 
         if (input.action == "STRIKE" && opponent != entt::null) {
             auto& opp_tx = reg.get<BGE::TransformComponent>(opponent);
-            if (!(glm::length(opp_tx.Position - ctrl_tx.Position) >= 4.5f)) {
+            if (!(glm::length(opp_tx.Position - ctrl_tx.Position) >= 4.5f) && opp_tx.Scale.x > 0.01f) {
                 opp_tx.Scale = glm::vec3(0.0f);
+                std::string opp_role = (active_role == "protagonist") ? "antagonist" : "protagonist";
+                NotifyCombatHit(active_role, opp_role, 0.85f, "GCC_REMOTE_STRIKE");
             }
         }
     }
@@ -334,6 +336,14 @@ private:
             case NpcCombatDecision::SuppressiveFire:
                 if (dist > 8.0f) {
                     self_tx.Position += to_target * (speed * 0.85f * dt);
+                } else {
+                    static float suppress_accum = 0.0f;
+                    suppress_accum += dt;
+                    if (suppress_accum >= 1.5f) {
+                        suppress_accum = 0.0f;
+                        std::string opp_role = (cc.Role == "protagonist") ? "antagonist" : "protagonist";
+                        NotifyCombatHit(cc.Role, opp_role, 0.15f, "SUPPRESSIVE_FIRE");
+                    }
                 }
                 break;
             case NpcCombatDecision::TacticalRetreat:
