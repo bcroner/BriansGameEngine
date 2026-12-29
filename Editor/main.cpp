@@ -138,6 +138,7 @@ int main() {
             bge::ai::CinemaNpcEcsSystem::ApplyWorldConstraints(activeScene, live_asset.narrative_matrix.propagated_constraints, 0.016f);
             bge::ai::CinemaNpcEcsSystem::EnforceBigArchTrajectories(activeScene, live_asset, 0.016f);
             g_director_cam.Update(activeScene, live_asset, 0.016f);
+            bge::ai::CinemaNpcEcsSystem::ApplyRemoteGccInput(activeScene, g_cinema_sync.GetLatestGccInput(), g_director_cam.GetFocalTargetRole());
         }
         double now = glfwGetTime();
         float dt = static_cast<float>(now - lastTime);
@@ -402,6 +403,9 @@ int main() {
             ImGui::IsKeyDown(ImGuiKey_A), ImGui::IsKeyDown(ImGuiKey_D),
             ImGui::IsKeyDown(ImGuiKey_E), ImGui::IsKeyDown(ImGuiKey_Q)
         );
+        if (g_director_cam.IsEnabled() && g_cinema_sync.HasAsset() && !rmb) {
+            viewportRenderer.SetCameraPose(g_director_cam.GetCameraPosition(), g_director_cam.GetLookTarget());
+        }
         ImGui::Image((ImTextureID)(intptr_t)viewportRenderer.GetColorAttachment(), avail, ImVec2(0, 1), ImVec2(1, 0));
         if (sculptMode && hovered && ImGui::IsMouseDown(ImGuiMouseButton_Left) && !ImGuizmo::IsUsing()) {
             ImVec2 mp = ImGui::GetMousePos();

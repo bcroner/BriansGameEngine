@@ -1,3 +1,4 @@
+#include "../Cinema/CinemaLiveSync.hpp"
 #pragma once
 
 #include "CinemaNpcController.hpp"
@@ -28,6 +29,49 @@ public:
                 if (tx.Scale.x > 0.01f && tx.Position.y < 3.5f) {
                     tx.Position.y += 0.6f * dt;
                 }
+            }
+        }
+    }
+
+    static void ApplyRemoteGccInput(
+        BGE::Scene& scene,
+        const bge::cinema::GccRemoteInput& input,
+        const std::string& focal_role
+    ) {
+        static int last_applied_seq = 0;
+        if (!(input.seq > last_applied_seq)) return;
+        last_applied_seq = input.seq;
+
+        std::string active_role = (input.target_role == "auto" || input.target_role.empty())
+            ? ((focal_role == "antagonist") ? "antagonist" : "protagonist")
+            : input.target_role;
+
+        auto& reg = scene.Registry();
+        entt::entity controlled = entt::null;
+        entt::entity opponent = entt::null;
+
+        auto view = reg.view<BGE::TagComponent, BGE::TransformComponent>();
+        for (auto [entity, tag_comp, tx] : view.each()) {
+            if (!(tx.Scale.x > 0.01f)) continue;
+            std::string role = "";
+            if (tag_comp.Tag == "Protagonist" || tag_comp.Tag == "PlayerHero") role = "protagonist";
+            else if (tag_comp.Tag == "Antagonist" || tag_comp.Tag == "SeekerDrone") role = "antagonist";
+            if (reg.all_of<BGE::CinemaCharacterComponent>(entity)) {
+                role = reg.get<BGE::CinemaCharacterComponent>(entity).Role;
+            }
+            if (role == active_role) controlled = entity;
+            else if (!role.empty()) opponent = entity;
+        }
+
+        if (controlled == entt::null) return;
+        auto& ctrl_tx = reg.get<BGE::TransformComponent>(controlled);
+        ctrl_tx.Position.x += input.move_x * 1.5f;
+        ctrl_tx.Position.z += input.move_z * 1.5f;
+
+        if (input.action == "STRIKE" && opponent != entt::null) {
+            auto& opp_tx = reg.get<BGE::TransformComponent>(opponent);
+            if (!(glm::length(opp_tx.Position - ctrl_tx.Position) >= 4.5f)) {
+                opp_tx.Scale = glm::vec3(0.0f);
             }
         }
     }

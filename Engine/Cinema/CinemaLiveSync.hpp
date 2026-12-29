@@ -34,6 +34,15 @@ struct DialogueCueEntry {
     bool llm_generated = false;
 };
 
+
+struct GccRemoteInput {
+    int seq = 0;
+    float move_x = 0.0f;
+    float move_z = 0.0f;
+    std::string action = "NONE";
+    std::string target_role = "auto";
+};
+
 struct HlsPreviewState {
     std::string manifest_raw;
     int active_segment_count = 0;
@@ -79,6 +88,15 @@ public:
     }
 
     bool PollOnce() {
+        std::string gcc_body = HttpGet("/gcc/input");
+        if (!gcc_body.empty()) {
+            GccRemoteInput parsed_in = ParseGccInput(gcc_body);
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (parsed_in.seq > gcc_input_.seq) {
+                gcc_input_ = std::move(parsed_in);
+            }
+        }
+
         std::string body = HttpGet("/scene.json");
         if (body.empty()) return false;
 
@@ -179,6 +197,11 @@ public:
         return PollOnce();
     }
 
+    GccRemoteInput GetLatestGccInput() const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return gcc_input_;
+    }
+
     HlsPreviewState GetHlsPreview() const {
         std::lock_guard<std::mutex> lock(mutex_);
         return hls_preview_;
@@ -204,6 +227,28 @@ private:
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(poll_interval_ms_));
         }
+    }
+
+    static GccRemoteInput ParseGccInput(const std::string& src) {
+        GccRemoteInput out;
+        size_t sk = src.find("\"seq\"");
+        if (sk != std::string::npos) {
+            size_t col = src.find(":", sk);
+            if (col != std::string::npos) out.seq = std::atoi(src.c_str() + col + 1);
+        }
+        size_t mx = src.find("\"move_x\"");
+        if (mx != std::string::npos) {
+            size_t col = src.find(":", mx);
+            if (col != std::string::npos) out.move_x = std::strtof(src.c_str() + col + 1, nullptr);
+        }
+        size_t mz = src.find("\"move_z\"");
+        if (mz != std::string::npos) {
+            size_t col = src.find(":", mz);
+            if (col != std::string::npos) out.move_z = std::strtof(src.c_str() + col + 1, nullptr);
+        }
+        out.action = ExtractSimpleString(src, "action");
+        out.target_role = ExtractSimpleString(src, "target_role");
+        return out;
     }
 
     static HlsPreviewState ParseHlsPreview(const std::string& m3u8, const std::string& script_json) {
@@ -373,6 +418,7 @@ private:
     std::string last_signature_;
     CinemaSceneAsset latest_asset_;
     HlsPreviewState hls_preview_;
+    GccRemoteInput gcc_input_;
     std::vector<std::pair<std::string, bge::ai::CinemaNpcController*>> npc_bindings_;
     SceneUpdatedCallback on_scene_updated_;
 };

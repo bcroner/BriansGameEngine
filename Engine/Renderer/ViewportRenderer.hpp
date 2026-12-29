@@ -3,6 +3,7 @@
 #include "../Serialization/GLBAssetLoader.hpp"
 #include "../World/TerrainSystem.hpp"
 #include "../FX/ParticleSystem.hpp"
+#include <cmath>
 #include <glm/glm.hpp>
 #include <cstdint>
 #include <unordered_map>
@@ -44,6 +45,15 @@ public:
     uint32_t GetColorAttachment() const { return m_PostTex; }
     uint32_t GetFramebufferID() const { return m_PostFBO; }
     glm::vec3 GetCameraPosition() const { return m_CamPos; }
+    void SetCameraPose(const glm::vec3& pos, const glm::vec3& target) {
+        m_CamPos = pos;
+        glm::vec3 d = target - pos;
+        if (glm::length(d) > 0.001f) {
+            d = glm::normalize(d);
+            m_Yaw = glm::degrees(std::atan2(d.z, d.x));
+            m_Pitch = glm::degrees(std::asin(glm::clamp(d.y, -0.99f, 0.99f)));
+        }
+    }
     glm::vec3 GetCameraForward() const;
     glm::mat4 GetViewMatrix() const;
     glm::mat4 GetProjectionMatrix() const;
