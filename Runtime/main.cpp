@@ -1,5 +1,5 @@
 #include "../Engine/Cinema/CinemaDirectorCamera.hpp"
-#include "Engine/AI/GenerativeGamingBridge.hpp"
+#include "../Engine/AI/GenerativeGamingBridge.hpp"
 #include "../Engine/Cinema/ViewportFrameStreamer.hpp"
 #include "../Engine/AI/CinemaNpcEcsSystem.hpp"
 #include "../Engine/Cinema/CinemaLiveSync.hpp"
