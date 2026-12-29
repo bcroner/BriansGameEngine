@@ -23,7 +23,6 @@ public:
             return;
         }
 
-        // Sync UI sliders once when first asset arrives from port 8080
         if (!initialized_from_server_ && live_sync_->HasAsset()) {
             auto asset = live_sync_->GetLatestAsset();
             protag_ = asset.narrative_matrix.protagonist_ocean;
@@ -32,6 +31,23 @@ public:
             initialized_from_server_ = true;
         }
 
+        if (ImGui::BeginTabBar("GenerativeCinemaTabs")) {
+            if (ImGui::BeginTabItem("Two-Axis Matrix")) {
+                RenderMatrixTab();
+                ImGui::EndTabItem();
+            }
+            if (ImGui::BeginTabItem("HLS & Script Preview")) {
+                RenderHlsPreviewTab();
+                ImGui::EndTabItem();
+            }
+            ImGui::EndTabBar();
+        }
+
+        ImGui::End();
+    }
+
+private:
+    void RenderMatrixTab() {
         ImGui::TextColored(ImVec4(0.35f, 0.85f, 0.55f, 1.0f), "Two-Axis Narrative Matrix (Port 8080)");
         ImGui::Separator();
 
@@ -105,11 +121,48 @@ public:
         } else {
             ImGui::TextDisabled("Waiting for GenerativeCinema server on port 8080...");
         }
-
-        ImGui::End();
     }
 
-private:
+    void RenderHlsPreviewTab() {
+        auto hls = live_sync_->GetHlsPreview();
+        ImGui::TextColored(ImVec4(0.35f, 0.85f, 0.55f, 1.0f), "Live Rolling HLS Broadcast Telemetry");
+        ImGui::Separator();
+
+        if (live_sync_->HasAsset()) {
+            auto asset = live_sync_->GetLatestAsset();
+            ImGui::Text("Manifest URL: %s", asset.hls_manifest.c_str());
+            ImGui::Text("Spatial Audio: %s Surround (10-ch EAC3)", asset.audio_channels.c_str());
+        }
+
+        ImGui::Text("Rolling .ts Window Count: %d segments", hls.active_segment_count);
+        ImGui::Text("Media Sequence (#EXT-X-MEDIA-SEQUENCE): %d", hls.media_sequence);
+        ImGui::Separator();
+
+        ImGui::TextColored(ImVec4(0.95f, 0.80f, 0.35f, 1.0f), "Generated Three-Act Spoken Dialogue Cues");
+        if (hls.script_cues.empty()) {
+            ImGui::TextDisabled("No dialogue cues fetched yet. Click Regenerate Narrative or start port 8080.");
+        } else {
+            for (const auto& cue : hls.script_cues) {
+                ImGui::PushID(cue.act);
+                if (ImGui::CollapsingHeader(
+                        ("Act " + std::to_string(cue.act) + ": " + cue.beat).c_str(),
+                        ImGuiTreeNodeFlags_DefaultOpen)) {
+                    ImGui::TextColored(
+                        cue.llm_generated ? ImVec4(0.4f, 0.9f, 0.5f, 1.0f) : ImVec4(0.6f, 0.75f, 0.9f, 1.0f),
+                        "Source: %s",
+                        cue.llm_generated ? "Local LLM + TTS Voice" : "Deterministic Two-Axis + TTS Voice"
+                    );
+                    ImGui::TextWrapped("%s", cue.dialogue_cue.c_str());
+                }
+                ImGui::PopID();
+            }
+        }
+
+        if (!hls.manifest_raw.empty() && ImGui::CollapsingHeader("Raw stream.m3u8 Playlist")) {
+            ImGui::TextUnformatted(hls.manifest_raw.c_str());
+        }
+    }
+
     bge::cinema::CinemaLiveSync* live_sync_ = nullptr;
     bool initialized_from_server_ = false;
     int preset_idx_ = 0;

@@ -19,6 +19,21 @@
 
 namespace bge::cinema {
 
+struct DialogueCueEntry {
+    int act = 1;
+    std::string beat;
+    std::string dialogue_cue;
+    bool llm_generated = false;
+};
+
+struct HlsPreviewState {
+    std::string manifest_raw;
+    int active_segment_count = 0;
+    int media_sequence = 0;
+    std::vector<DialogueCueEntry> script_cues;
+};
+
+
 class CinemaLiveSync {
 public:
     using SceneUpdatedCallback = std::function<void(const CinemaSceneAsset&)>;
@@ -65,9 +80,14 @@ public:
         std::string new_sig = parsed.scene_id + ":" + parsed.narrative_matrix.world_logic_hash + ":" +
                               parsed.narrative_matrix.terminal_outcome;
 
+        std::string m3u8_body = HttpGet("/live/stream.m3u8");
+        std::string script_body = HttpGet("/live/script.json");
+        HlsPreviewState preview = ParseHlsPreview(m3u8_body, script_body);
+
         SceneUpdatedCallback cb_copy;
         {
             std::lock_guard<std::mutex> lock(mutex_);
+            hls_preview_ = std::move(preview);
             if (has_asset_ && new_sig == last_signature_) {
                 return false;
             }
@@ -116,6 +136,11 @@ public:
         return PollOnce();
     }
 
+    HlsPreviewState GetHlsPreview() const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return hls_preview_;
+    }
+
     CinemaSceneAsset GetLatestAsset() const {
         std::lock_guard<std::mutex> lock(mutex_);
         return latest_asset_;
@@ -136,6 +161,65 @@ private:
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(poll_interval_ms_));
         }
+    }
+
+    static HlsPreviewState ParseHlsPreview(const std::string& m3u8, const std::string& script_json) {
+        HlsPreviewState out;
+        out.manifest_raw = m3u8;
+
+        std::istringstream lines(m3u8);
+        std::string line;
+        while (std::getline(lines, line)) {
+            if (line.rfind("#EXT-X-MEDIA-SEQUENCE:", 0) == 0) {
+                out.media_sequence = std::atoi(line.substr(22).c_str());
+            } else if (line.find(".ts") != std::string::npos) {
+                ++out.active_segment_count;
+            }
+        }
+
+        size_t pos = 0;
+        while ((pos = script_json.find("{", pos)) != std::string::npos) {
+            size_t end = script_json.find("}", pos);
+            if (end == std::string::npos) break;
+            std::string obj = script_json.substr(pos, end - pos + 1);
+            DialogueCueEntry cue;
+            size_t act_k = obj.find("\"act\"");
+            if (act_k != std::string::npos) {
+                size_t col = obj.find(":", act_k);
+                if (col != std::string::npos) cue.act = std::atoi(obj.c_str() + col + 1);
+            }
+            cue.beat = ExtractSimpleString(obj, "beat");
+            cue.dialogue_cue = ExtractSimpleString(obj, "dialogue_cue");
+            cue.llm_generated = (obj.find("\"llm_generated\": true") != std::string::npos ||
+                                 obj.find("\"llm_generated\":true") != std::string::npos);
+            if (!cue.dialogue_cue.empty()) {
+                out.script_cues.push_back(std::move(cue));
+            }
+            pos = end + 1;
+        }
+        return out;
+    }
+
+    static std::string ExtractSimpleString(const std::string& src, const std::string& key) {
+        std::string tok = "\"" + key + "\"";
+        size_t k = src.find(tok);
+        if (k == std::string::npos) return "";
+        size_t col = src.find(":", k + tok.size());
+        if (col == std::string::npos) return "";
+        size_t q1 = src.find("\"", col + 1);
+        if (q1 == std::string::npos) return "";
+        std::string val;
+        for (size_t i = q1 + 1; i < src.size(); ++i) {
+            if (src[i] == '\\' && i + 1 < src.size()) {
+                val += src[i + 1];
+                ++i;
+            } else if (src[i] == '"') {
+                break;
+            } else {
+                val += src[i];
+            }
+        }
+        return val;
     }
 
     std::string HttpPost(const std::string& path, const std::string& body) const {
@@ -245,6 +329,7 @@ private:
     bool has_asset_ = false;
     std::string last_signature_;
     CinemaSceneAsset latest_asset_;
+    HlsPreviewState hls_preview_;
     std::vector<std::pair<std::string, bge::ai::CinemaNpcController*>> npc_bindings_;
     SceneUpdatedCallback on_scene_updated_;
 };
