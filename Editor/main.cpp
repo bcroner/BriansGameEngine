@@ -25,6 +25,7 @@ namespace fs = std::filesystem;
 #include "Serialization/SceneSerializer.hpp"
 #include "Serialization/PrefabSystem.hpp"
 #include "Serialization/GLBAssetLoader.hpp"
+#include "generative_bridge/BdbPbrBridge.hpp"
 #include "Scripting/ScriptEngine.hpp"
 #include "Scripting/CSharpHost.hpp"
 #include "Scripting/AIBridgeServer.hpp"
@@ -269,7 +270,7 @@ int main() {
                         char pathBuf[512]; snprintf(pathBuf, sizeof(pathBuf), "%s", mc.AssetPath.c_str());
                         if (ImGui::InputText("GLB/glTF Path", pathBuf, sizeof(pathBuf))) mc.AssetPath = pathBuf;
                         if (ImGui::Button("Load PBR Mesh")) {
-                            auto mesh = BGE::GLBAssetLoader::LoadGLTFOrGLB(mc.AssetPath);
+                            auto mesh = mc.AssetPath.ends_with(".bdb") ? brians_engine::ddg::LoadBdbAsPbrMesh(mc.AssetPath) : BGE::GLBAssetLoader::LoadGLTFOrGLB(mc.AssetPath);
                             mc.Loaded = mesh.Valid; mc.BaseColor = mesh.BaseColorFactor;
                             mc.Metallic = mesh.MetallicFactor; mc.Roughness = mesh.RoughnessFactor;
                             mc.HasAlbedoTex = mesh.AlbedoTexture.Valid; mc.HasNormalTex = mesh.NormalTexture.Valid; mc.HasSkin = mesh.Skeleton.HasSkin;
@@ -472,11 +473,11 @@ int main() {
                     else {
                         std::string ext = entry.path().extension().string();
                         std::string fullPath = entry.path().string();
-                        if (ext == ".glb" || ext == ".gltf") {
+                        if (ext == ".glb" || ext == ".gltf" || ext == ".bdb") {
                             auto e = activeScene.CreateEntity(entry.path().stem().string());
                             auto& mc = activeScene.Registry().emplace<BGE::MeshRendererComponent>(e);
                             mc.AssetPath = fullPath;
-                            auto mesh = BGE::GLBAssetLoader::LoadGLTFOrGLB(fullPath);
+                            auto mesh = (ext == ".bdb") ? brians_engine::ddg::LoadBdbAsPbrMesh(fullPath) : BGE::GLBAssetLoader::LoadGLTFOrGLB(fullPath);
                             if (mesh.Valid) {
                                 mc.Loaded = true; mc.BaseColor = mesh.BaseColorFactor;
                                 mc.Metallic = mesh.MetallicFactor; mc.Roughness = mesh.RoughnessFactor;
