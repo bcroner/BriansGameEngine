@@ -89,4 +89,16 @@ struct RigidBodyComponent {
 struct ScriptComponent { std::string ScriptPath; bool Active = true; };
 struct CSharpScriptComponent { std::string AssemblyPath; std::string ClassName = "GameScripts.PlayerController"; bool Active = true; };
 
+
+struct CinemaCharacterComponent {
+    std::string Role = "protagonist"; // "protagonist", "antagonist", or "custom"
+    bool SyncWithLiveServer = true;
+    bool AllowLethalResolution = true;
+    float Openness = 0.65f;
+    float Conscientiousness = 0.12f;
+    float Extraversion = 0.70f;
+    float Agreeableness = 0.35f;
+    float Neuroticism = 0.30f;
+};
+
 } // namespace BGE

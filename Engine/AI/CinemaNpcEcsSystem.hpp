@@ -3,6 +3,7 @@
 #include "CinemaNpcController.hpp"
 #include "../ECS/Scene.hpp"
 #include "../ECS/Components.hpp"
+#include <algorithm>
 #include <cmath>
 #include <string>
 
@@ -18,81 +19,139 @@ public:
     ) {
         auto& reg = scene.Registry();
 
-        entt::entity protag_entity = entt::null;
-        entt::entity antag_entity = entt::null;
-
-        auto view = reg.view<BGE::TagComponent, BGE::TransformComponent>();
-        for (auto entity : view) {
-            const auto& tag = view.get<BGE::TagComponent>(entity).Tag;
-            if (tag == "Protagonist" || tag == "PlayerHero") {
-                protag_entity = entity;
-            } else if (tag == "Antagonist" || tag == "SeekerDrone") {
-                antag_entity = entity;
+        auto cinema_view = reg.view<BGE::CinemaCharacterComponent, BGE::TransformComponent>();
+        for (auto [entity, cc, tx] : cinema_view.each()) {
+            if (cc.SyncWithLiveServer) {
+                const auto& src = (cc.Role == "antagonist") ? antag_ai.GetState() : protag_ai.GetState();
+                cc.Openness = src.ocean.openness;
+                cc.Conscientiousness = src.ocean.conscientiousness;
+                cc.Extraversion = src.ocean.extraversion;
+                cc.Agreeableness = src.ocean.agreeableness;
+                cc.Neuroticism = src.ocean.neuroticism;
+                cc.AllowLethalResolution = src.allow_lethal_resolution;
             }
         }
 
-        if (protag_entity == entt::null || antag_entity == entt::null) {
-            return;
+        for (auto [self, self_cc, self_tx] : cinema_view.each()) {
+            if (!(self_tx.Scale.x > 0.01f)) continue;
+
+            entt::entity best_target = entt::null;
+            float best_dist = 1e9f;
+
+            for (auto [cand, cand_cc, cand_tx] : cinema_view.each()) {
+                if (cand == self) continue;
+                if (!(cand_tx.Scale.x > 0.01f)) continue;
+                if (cand_cc.Role == self_cc.Role && self_cc.Role != "custom") continue;
+
+                float d = glm::length(cand_tx.Position - self_tx.Position);
+                if (!(d >= best_dist)) {
+                    best_dist = d;
+                    best_target = cand;
+                }
+            }
+
+            if (best_target == entt::null) continue;
+            auto& target_tx = cinema_view.get<BGE::TransformComponent>(best_target);
+            const auto& target_cc = cinema_view.get<BGE::CinemaCharacterComponent>(best_target);
+
+            glm::vec3 delta = target_tx.Position - self_tx.Position;
+            float dist = glm::length(delta);
+            glm::vec3 dir = (dist > 0.001f) ? (delta / dist) : glm::vec3(0.0f, 0.0f, 1.0f);
+
+            float proximity_vuln = std::clamp(1.0f - (dist / 25.0f), 0.1f, 1.0f);
+            float threat = 1.0f - target_cc.Agreeableness;
+
+            auto decision = EvaluateCustomOcean(self_cc, proximity_vuln, threat);
+            ApplyNpcAction(self_tx, target_tx, dir, dist, decision, self_cc, dt);
         }
 
-        auto& p_tx = view.get<BGE::TransformComponent>(protag_entity);
-        auto& a_tx = view.get<BGE::TransformComponent>(antag_entity);
-
-        glm::vec3 delta = a_tx.Position - p_tx.Position;
-        float dist = glm::length(delta);
-        glm::vec3 dir = (dist > 0.001f) ? (delta / dist) : glm::vec3(0.0f, 0.0f, 1.0f);
-
-        // Vulnerability scales up as distance closes; threat scales with opponent's ruthlessness
-        float proximity_vuln = std::clamp(1.0f - (dist / 25.0f), 0.1f, 1.0f);
-        float p_threat = 1.0f - antag_ai.GetState().ocean.agreeableness;
-        float a_threat = 1.0f - protag_ai.GetState().ocean.agreeableness;
-
-        auto p_decision = protag_ai.EvaluateEngagement(proximity_vuln, p_threat);
-        auto a_decision = antag_ai.EvaluateEngagement(proximity_vuln, a_threat);
-
-        ApplyNpcAction(reg, protag_entity, p_tx, a_tx, dir, dist, p_decision, protag_ai, dt);
-        if (reg.valid(antag_entity)) {
-            ApplyNpcAction(reg, antag_entity, a_tx, p_tx, -dir, dist, a_decision, antag_ai, dt);
+        entt::entity protag_entity = entt::null;
+        entt::entity antag_entity = entt::null;
+        auto tag_view = reg.view<BGE::TagComponent, BGE::TransformComponent>();
+        for (auto [entity, tag_comp, tx] : tag_view.each()) {
+            if (reg.all_of<BGE::CinemaCharacterComponent>(entity)) continue;
+            if (tag_comp.Tag == "Protagonist" || tag_comp.Tag == "PlayerHero") protag_entity = entity;
+            else if (tag_comp.Tag == "Antagonist" || tag_comp.Tag == "SeekerDrone") antag_entity = entity;
         }
+
+        if (protag_entity != entt::null && antag_entity != entt::null) {
+            auto& p_tx = tag_view.get<BGE::TransformComponent>(protag_entity);
+            auto& a_tx = tag_view.get<BGE::TransformComponent>(antag_entity);
+            glm::vec3 delta = a_tx.Position - p_tx.Position;
+            float dist = glm::length(delta);
+            glm::vec3 dir = (dist > 0.001f) ? (delta / dist) : glm::vec3(0.0f, 0.0f, 1.0f);
+            float vuln = std::clamp(1.0f - (dist / 25.0f), 0.1f, 1.0f);
+
+            BGE::CinemaCharacterComponent p_proxy{
+                "protagonist", true, protag_ai.GetState().allow_lethal_resolution,
+                protag_ai.GetState().ocean.openness, protag_ai.GetState().ocean.conscientiousness,
+                protag_ai.GetState().ocean.extraversion, protag_ai.GetState().ocean.agreeableness,
+                protag_ai.GetState().ocean.neuroticism
+            };
+            BGE::CinemaCharacterComponent a_proxy{
+                "antagonist", true, antag_ai.GetState().allow_lethal_resolution,
+                antag_ai.GetState().ocean.openness, antag_ai.GetState().ocean.conscientiousness,
+                antag_ai.GetState().ocean.extraversion, antag_ai.GetState().ocean.agreeableness,
+                antag_ai.GetState().ocean.neuroticism
+            };
+
+            ApplyNpcAction(p_tx, a_tx, dir, dist, EvaluateCustomOcean(p_proxy, vuln, 1.0f - a_proxy.Agreeableness), p_proxy, dt);
+            ApplyNpcAction(a_tx, p_tx, -dir, dist, EvaluateCustomOcean(a_proxy, vuln, 1.0f - p_proxy.Agreeableness), a_proxy, dt);
+        }
+    }
+
+    static NpcCombatDecision EvaluateCustomOcean(
+        const BGE::CinemaCharacterComponent& cc,
+        float target_vulnerability,
+        float threat_level
+    ) {
+        float ruthlessness = 1.0f - cc.Agreeableness;
+        float improvisation = 1.0f - cc.Conscientiousness;
+        float panic_factor = cc.Neuroticism * threat_level;
+
+        if (panic_factor > 0.80f && !(ruthlessness >= 0.35f)) {
+            return NpcCombatDecision::TacticalRetreat;
+        }
+
+        float strike_score = (0.55f * ruthlessness) + (0.25f * improvisation) + (0.20f * target_vulnerability);
+        if (cc.AllowLethalResolution && strike_score >= 0.55f) {
+            return NpcCombatDecision::ExecuteLethalStrike;
+        }
+        if (strike_score >= 0.35f) {
+            return NpcCombatDecision::SuppressiveFire;
+        }
+        return NpcCombatDecision::HoldFire;
     }
 
 private:
     static void ApplyNpcAction(
-        entt::registry& reg,
-        entt::entity self,
         BGE::TransformComponent& self_tx,
         BGE::TransformComponent& target_tx,
         const glm::vec3& to_target,
         float dist,
         NpcCombatDecision decision,
-        const CinemaNpcController& ctrl,
+        const BGE::CinemaCharacterComponent& cc,
         float dt
     ) {
-        // Extraversion + low conscientiousness scales movement urgency
-        float speed = 2.5f + (ctrl.GetState().ocean.extraversion * 3.5f);
-
+        float speed = 2.5f + (cc.Extraversion * 3.5f);
         switch (decision) {
             case NpcCombatDecision::ExecuteLethalStrike:
                 if (dist > 1.75f) {
                     self_tx.Position += to_target * (speed * 1.35f * dt);
-                } else if (ctrl.GetState().allow_lethal_resolution) {
-                    // Terminal lethal elimination without moral guardrails
+                } else if (cc.AllowLethalResolution) {
                     target_tx.Scale = glm::vec3(0.0f);
                 }
                 break;
-
             case NpcCombatDecision::SuppressiveFire:
                 if (dist > 8.0f) {
                     self_tx.Position += to_target * (speed * 0.85f * dt);
                 }
                 break;
-
             case NpcCombatDecision::TacticalRetreat:
-                if (dist < 20.0f) {
+                if (!(dist >= 20.0f)) {
                     self_tx.Position -= to_target * (speed * 1.25f * dt);
                 }
                 break;
-
             case NpcCombatDecision::HoldFire:
             default:
                 break;
