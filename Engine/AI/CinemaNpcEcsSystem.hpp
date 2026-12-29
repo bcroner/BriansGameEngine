@@ -176,8 +176,13 @@ public:
                 if (cc.Role == "antagonist") is_antag = true;
             }
 
-            if (is_protag) {
+            if (is_protag && tx.Scale.x > 0.01f) {
                 tx.Scale = glm::vec3(0.0f);
+                if (early_decap) {
+                    NotifyAxiomViolation("antagonist", "EARLY_DECAPITATION", 0.90f);
+                } else {
+                    NotifyCombatHit("antagonist", "protagonist", 1.0f, "TERMINAL_NON_SURVIVAL");
+                }
             } else if (is_antag && tx.Scale.x > 0.01f) {
                 tx.Scale = glm::vec3(1.20f);
             }
@@ -320,8 +325,10 @@ private:
             case NpcCombatDecision::ExecuteLethalStrike:
                 if (dist > 1.75f) {
                     self_tx.Position += to_target * (speed * 1.35f * dt);
-                } else if (cc.AllowLethalResolution) {
+                } else if (cc.AllowLethalResolution && target_tx.Scale.x > 0.01f) {
                     target_tx.Scale = glm::vec3(0.0f);
+                    std::string opp_role = (cc.Role == "protagonist") ? "antagonist" : "protagonist";
+                    NotifyCombatHit(cc.Role, opp_role, 1.0f, "EXECUTE_LETHAL_STRIKE");
                 }
                 break;
             case NpcCombatDecision::SuppressiveFire:
