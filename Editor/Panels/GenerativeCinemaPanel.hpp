@@ -1,3 +1,5 @@
+#include <cstdlib>
+#include <ctime>
 #include <cstdio>
 #include <cstring>
 #include <vector>
@@ -136,6 +138,35 @@ private:
             }
         }
 
+        ImGui::Checkbox("Forbid Traditional Hero Victory", &forbid_hero_win_);
+        ImGui::SameLine();
+        if (ImGui::Button("Permute Random Big Arch")) {
+            static bool seeded = false;
+            if (!seeded) { std::srand(static_cast<unsigned int>(std::time(nullptr))); seeded = true; }
+            int rand_seed = std::rand();
+            const char* all_presets[] = {"chaos_vs_malice", "dominion_of_evil", "detached_erasure", "scorched_earth"};
+            preset_idx_ = rand_seed % 4;
+            protag_.openness = (std::rand() % 100) / 100.0f;
+            protag_.conscientiousness = (std::rand() % 100) / 100.0f;
+            protag_.extraversion = (std::rand() % 100) / 100.0f;
+            protag_.agreeableness = (std::rand() % 100) / 100.0f;
+            protag_.neuroticism = (std::rand() % 100) / 100.0f;
+            antag_.openness = (std::rand() % 100) / 100.0f;
+            antag_.conscientiousness = (std::rand() % 100) / 100.0f;
+            antag_.extraversion = (std::rand() % 100) / 100.0f;
+            antag_.agreeableness = (std::rand() % 100) / 100.0f;
+            antag_.neuroticism = (std::rand() % 100) / 100.0f;
+            lambda_ = (std::rand() % 100) / 100.0f;
+
+            std::string chosen_outcome = (outcome_idx_ == 0) ? "" : outcomes[outcome_idx_];
+            bool ok = live_sync_->TriggerRegenerate(
+                all_presets[preset_idx_], protag_, antag_, lambda_, chosen_outcome, custom_axioms_
+            );
+            status_msg_ = ok
+                ? "Permuted new non-Hollywood Big Arch & OCEAN collision!"
+                : "Server offline on 127.0.0.1:8080";
+        }
+
         ImGui::Spacing();
         if (ImGui::Button("Regenerate Narrative", ImVec2(-1.0f, 32.0f))) {
             std::string chosen_outcome = (outcome_idx_ == 0) ? "" : outcomes[outcome_idx_];
@@ -213,6 +244,7 @@ private:
 
     bge::cinema::CinemaLiveSync* live_sync_ = nullptr;
     bool initialized_from_server_ = false;
+    bool forbid_hero_win_ = true;
     int preset_idx_ = 0;
     int outcome_idx_ = 0;
     float lambda_ = 0.35f;
