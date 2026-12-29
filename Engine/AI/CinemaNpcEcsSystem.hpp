@@ -1,4 +1,5 @@
 #include "../Cinema/CinemaLiveSync.hpp"
+#include "GenerativeGamingBridge.hpp"
 #pragma once
 
 #include "CinemaNpcController.hpp"
@@ -12,6 +13,28 @@ namespace bge::ai {
 
 class CinemaNpcEcsSystem {
 public:
+
+    // --- GenerativeGaming Narrative Bridge Hooks ---
+    static inline void NotifyCombatHit(const std::string& attackerRole, const std::string& targetRole, float normalizedDamage, const std::string& axiomId = "") {
+        BriansEngine::AI::GenerativeGamingBridge::Get().EmitEvent({
+            .eventType = "COMBAT_HIT",
+            .actorRole = attackerRole,
+            .targetRole = targetRole,
+            .magnitude = normalizedDamage,
+            .worldAxiomId = axiomId
+        });
+    }
+
+    static inline void NotifyAxiomViolation(const std::string& actorRole, const std::string& axiomId, float severity = 0.75f) {
+        BriansEngine::AI::GenerativeGamingBridge::Get().EmitEvent({
+            .eventType = "AXIOM_VIOLATION",
+            .actorRole = actorRole,
+            .targetRole = "world",
+            .magnitude = severity,
+            .worldAxiomId = axiomId
+        });
+    }
+
     static void ApplyWorldConstraints(
         BGE::Scene& scene,
         const std::vector<std::string>& constraints,

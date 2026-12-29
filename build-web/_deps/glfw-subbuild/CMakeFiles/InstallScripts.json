@@ -1,0 +1,7 @@
+{
+	"InstallScripts" : 
+	[
+		"/Users/briancroner/Documents/GitHub/BriansGameEngine/build-web/_deps/glfw-subbuild/cmake_install.cmake"
+	],
+	"Parallel" : false
+}

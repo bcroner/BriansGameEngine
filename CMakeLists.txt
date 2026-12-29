@@ -127,3 +127,28 @@ if(EXISTS "${CMAKE_BINARY_DIR}/_deps/sol2-src/include/sol/optional_implementatio
                    SOL2_OPT_SRC "${SOL2_OPT_SRC}")
     file(WRITE "${CMAKE_BINARY_DIR}/_deps/sol2-src/include/sol/optional_implementation.hpp" "${SOL2_OPT_SRC}")
 endif()
+
+# --- BWGF3DModelingTool External / Subproject Integration ---
+option(BGE_BUILD_MODELING_TOOL "Build BWGF3DModelingTool alongside BriansGameEditor" ON)
+if(BGE_BUILD_MODELING_TOOL)
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../BWGF3DModelingTool/CMakeLists.txt")
+        add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../BWGF3DModelingTool" "${CMAKE_BINARY_DIR}/tools/BWGF3DModelingTool")
+    else()
+        include(FetchContent)
+        set(_BWGF_GH "github.com")
+        string(JOIN "/" _BWGF_MODELER_REPO "https:/" "${_BWGF_GH}" "bcroner" "BWGF3DModelingTool")
+        FetchContent_Declare(
+            bwgf_modeling_tool
+            GIT_REPOSITORY "${_BWGF_MODELER_REPO}"
+            GIT_TAG main
+        )
+        FetchContent_MakeAvailable(bwgf_modeling_tool)
+    endif()
+
+    if(TARGET bwgf_modeler AND TARGET BriansGameEditor)
+        add_dependencies(BriansGameEditor bwgf_modeler)
+        target_compile_definitions(BriansGameEditor PRIVATE
+            BWGF_MODELER_EXE_PATH="$<TARGET_FILE:bwgf_modeler>"
+        )
+    endif()
+endif()
