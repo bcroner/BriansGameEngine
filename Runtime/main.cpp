@@ -1,4 +1,5 @@
 #include "../Engine/Cinema/CinemaDirectorCamera.hpp"
+#include "Engine/AI/GenerativeGamingBridge.hpp"
 #include "../Engine/Cinema/ViewportFrameStreamer.hpp"
 #include "../Engine/AI/CinemaNpcEcsSystem.hpp"
 #include "../Engine/Cinema/CinemaLiveSync.hpp"
@@ -19,6 +20,8 @@
 #include "generative_bridge/DdgSceneRuntime.hpp"
 
 int main(int argc, char** argv) {
+    BriansEngine::AI::GenerativeGamingBridge::Get().Start("http://127.0.0");
+
 
     bge::cinema::CinemaLiveSync g_runtime_cinema_sync("127.0.0.1", 8080, 500);
     bge::ai::CinemaNpcController g_runtime_protag_ai;
@@ -100,5 +103,6 @@ int main(int argc, char** argv) {
     glfwTerminate();
     g_runtime_streamer.Stop();
     g_runtime_cinema_sync.Stop();
-    return 0;
+        BriansEngine::AI::GenerativeGamingBridge::Get().Stop();
+return 0;
 }

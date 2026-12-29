@@ -1,4 +1,5 @@
 #include "../Engine/Cinema/SpatialAudioBridge.hpp"
+#include "Engine/AI/GenerativeGamingBridge.hpp"
 #include "../Engine/Cinema/ViewportFrameStreamer.hpp"
 #include "../Engine/AI/CinemaNpcEcsSystem.hpp"
 #include "Panels/GenerativeCinemaPanel.hpp"
@@ -38,6 +39,8 @@ namespace fs = std::filesystem;
 #include "generative_bridge/DdgSceneRuntime.hpp"
 
 int main() {
+    BriansEngine::AI::GenerativeGamingBridge::Get().Start("http://127.0.0");
+
 
     bge::cinema::CinemaLiveSync g_cinema_sync("127.0.0.1", 8080, 500);
     bge::ai::CinemaNpcController g_cinema_protag_ai;
@@ -597,5 +600,6 @@ int main() {
     g_spatial_bridge.Stop();
     g_viewport_streamer.Stop();
     g_cinema_sync.Stop();
-    return 0;
+        BriansEngine::AI::GenerativeGamingBridge::Get().Stop();
+return 0;
 }
