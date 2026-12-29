@@ -1,3 +1,4 @@
+#include "../Engine/Cinema/ViewportFrameStreamer.hpp"
 #include "../Engine/AI/CinemaNpcEcsSystem.hpp"
 #include "../Engine/Cinema/CinemaLiveSync.hpp"
 #define GL_SILENCE_DEPRECATION
@@ -24,6 +25,8 @@ int main(int argc, char** argv) {
     g_runtime_cinema_sync.RegisterNpcController("protagonist", &g_runtime_protag_ai);
     g_runtime_cinema_sync.RegisterNpcController("antagonist", &g_runtime_antag_ai);
     g_runtime_cinema_sync.Start();
+    bge::cinema::ViewportFrameStreamer g_runtime_streamer("127.0.0.1", 8080, 12);
+    g_runtime_streamer.Start();
 
     if (!glfwInit()) return -1;
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
@@ -82,12 +85,18 @@ int main(int argc, char** argv) {
         glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
 
+        {
+            int fb_w = 0, fb_h = 0;
+            glfwGetFramebufferSize(window, &fb_w, &fb_h);
+            g_runtime_streamer.CaptureFromActiveFramebuffer(fb_w, fb_h);
+        }
         glfwSwapBuffers(window);
     }
 
     physicsWorld.OnPlayStop(activeScene);
     glfwDestroyWindow(window);
     glfwTerminate();
+    g_runtime_streamer.Stop();
     g_runtime_cinema_sync.Stop();
     return 0;
 }

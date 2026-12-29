@@ -1,3 +1,4 @@
+#include "../Engine/Cinema/ViewportFrameStreamer.hpp"
 #include "../Engine/AI/CinemaNpcEcsSystem.hpp"
 #include "Panels/GenerativeCinemaPanel.hpp"
 #include "Editor/Panels/ProfilerPanel.hpp"
@@ -43,6 +44,8 @@ int main() {
     g_cinema_sync.RegisterNpcController("protagonist", &g_cinema_protag_ai);
     g_cinema_sync.RegisterNpcController("antagonist", &g_cinema_antag_ai);
     g_cinema_sync.Start();
+    bge::cinema::ViewportFrameStreamer g_viewport_streamer("127.0.0.1", 8080, 12);
+    g_viewport_streamer.Start();
     bge::editor::GenerativeCinemaPanel g_cinema_panel(&g_cinema_sync);
 
     BGE::SpatialAudioEngine::Get().Initialize();
@@ -561,6 +564,11 @@ int main() {
         glClearColor(0.11f, 0.12f, 0.14f, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT);
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+        {
+            int fb_w = 0, fb_h = 0;
+            glfwGetFramebufferSize(window, &fb_w, &fb_h);
+            g_viewport_streamer.CaptureFromActiveFramebuffer(fb_w, fb_h);
+        }
         glfwSwapBuffers(window);
     }
 
@@ -570,6 +578,7 @@ int main() {
     ImGui::DestroyContext();
     glfwDestroyWindow(window);
     glfwTerminate();
+    g_viewport_streamer.Stop();
     g_cinema_sync.Stop();
     return 0;
 }
