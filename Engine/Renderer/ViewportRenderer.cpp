@@ -245,8 +245,25 @@ void ViewportRenderer::UploadMeshForEntity(uint32_t entityKey, const MeshData& d
     glBindBuffer(GL_ARRAY_BUFFER, gm.vboPos); glBufferData(GL_ARRAY_BUFFER, data.Positions.size() * sizeof(float), data.Positions.data(), GL_STATIC_DRAW); glEnableVertexAttribArray(0); glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 0, nullptr);
     glBindBuffer(GL_ARRAY_BUFFER, gm.vboNorm); glBufferData(GL_ARRAY_BUFFER, data.Normals.size() * sizeof(float), data.Normals.data(), GL_STATIC_DRAW); glEnableVertexAttribArray(1); glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 0, nullptr);
     glBindBuffer(GL_ARRAY_BUFFER, gm.vboUV); glBufferData(GL_ARRAY_BUFFER, data.UVs.size() * sizeof(float), data.UVs.data(), GL_STATIC_DRAW); glEnableVertexAttribArray(2); glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
-    glBindBuffer(GL_ARRAY_BUFFER, gm.vboJoints); glBufferData(GL_ARRAY_BUFFER, data.Joints.size() * sizeof(uint16_t), data.Joints.data(), GL_STATIC_DRAW); glEnableVertexAttribArray(3); glVertexAttribIPointer(3, 4, GL_UNSIGNED_SHORT, 0, nullptr);
-    glBindBuffer(GL_ARRAY_BUFFER, gm.vboWeights); glBufferData(GL_ARRAY_BUFFER, data.Weights.size() * sizeof(float), data.Weights.data(), GL_STATIC_DRAW); glEnableVertexAttribArray(4); glVertexAttribPointer(4, 4, GL_FLOAT, GL_FALSE, 0, nullptr);
+    const size_t vertCount = data.Positions.size() / 3;
+    std::vector<uint16_t> fallbackJoints;
+    std::vector<float> fallbackWeights;
+    const uint16_t* jPtr = data.Joints.data();
+    size_t jBytes = data.Joints.size() * sizeof(uint16_t);
+    const float* wPtr = data.Weights.data();
+    size_t wBytes = data.Weights.size() * sizeof(float);
+    if (jBytes < vertCount * 4 * sizeof(uint16_t)) {
+        fallbackJoints.assign(vertCount * 4, 0);
+        jPtr = fallbackJoints.data();
+        jBytes = fallbackJoints.size() * sizeof(uint16_t);
+    }
+    if (wBytes < vertCount * 4 * sizeof(float)) {
+        fallbackWeights.assign(vertCount * 4, 0.0f);
+        wPtr = fallbackWeights.data();
+        wBytes = fallbackWeights.size() * sizeof(float);
+    }
+    glBindBuffer(GL_ARRAY_BUFFER, gm.vboJoints); glBufferData(GL_ARRAY_BUFFER, jBytes, jPtr, GL_STATIC_DRAW); glEnableVertexAttribArray(3); glVertexAttribIPointer(3, 4, GL_UNSIGNED_SHORT, 0, nullptr);
+    glBindBuffer(GL_ARRAY_BUFFER, gm.vboWeights); glBufferData(GL_ARRAY_BUFFER, wBytes, wPtr, GL_STATIC_DRAW); glEnableVertexAttribArray(4); glVertexAttribPointer(4, 4, GL_FLOAT, GL_FALSE, 0, nullptr);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, gm.ebo); glBufferData(GL_ELEMENT_ARRAY_BUFFER, data.Indices.size() * sizeof(uint32_t), data.Indices.data(), GL_STATIC_DRAW);
     gm.indexCount = static_cast<uint32_t>(data.Indices.size());
     gm.albedoTex = CreateGLTexture(data.AlbedoTexture); gm.normalTex = CreateGLTexture(data.NormalTexture);
