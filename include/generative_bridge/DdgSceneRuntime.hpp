@@ -119,6 +119,22 @@ public:
             }
         }
 
+        // If BDB1 archive omits precomputed cotan edges (edge_count == 0), derive them on the fly from faces
+        if (mesh.cotan_edges.empty() && !mesh.faces.empty()) {
+            for (const auto& f : mesh.faces) {
+                const uint32_t ids[3] = {f[0], f[1], f[2]};
+                for (int k = 0; k < 3; ++k) {
+                    uint32_t u = ids[k], v = ids[(k + 1) % 3], w = ids[(k + 2) % 3];
+                    if (u >= hdr.vertex_count || v >= hdr.vertex_count || w >= hdr.vertex_count) continue;
+                    Vec3f e1 = mesh.vertices[u] - mesh.vertices[w];
+                    Vec3f e2 = mesh.vertices[v] - mesh.vertices[w];
+                    float area2 = std::max(1e-6f, length(cross(e1, e2)));
+                    float cot_w = std::max(0.0f, dot(e1, e2) / area2);
+                    mesh.cotan_edges.push_back(CotanEdge{u, v, 0.5f * cot_w});
+                }
+            }
+        }
+
         // Reconstruct discrete mean curvature ||L * X|| / (2 * A_i) from stored cotan weights
         std::vector<float> dual_areas(hdr.vertex_count, 0.0f);
         for (const auto& f : mesh.faces) {
