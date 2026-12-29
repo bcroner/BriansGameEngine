@@ -39,6 +39,19 @@ bool SceneSerializer::SerializeToJSON(const std::string& filepath) {
             const auto& sc = reg.get<ScriptComponent>(entity);
             entJson["Script"] = {{"ScriptPath", sc.ScriptPath}, {"Active", sc.Active}};
         }
+        if (reg.all_of<CinemaCharacterComponent>(entity)) {
+            const auto& cc = reg.get<CinemaCharacterComponent>(entity);
+            entJson["CinemaCharacter"] = {
+                {"Role", cc.Role},
+                {"SyncWithLiveServer", cc.SyncWithLiveServer},
+                {"AllowLethalResolution", cc.AllowLethalResolution},
+                {"Openness", cc.Openness},
+                {"Conscientiousness", cc.Conscientiousness},
+                {"Extraversion", cc.Extraversion},
+                {"Agreeableness", cc.Agreeableness},
+                {"Neuroticism", cc.Neuroticism}
+            };
+        }
         root["Entities"].push_back(entJson);
     }
 
@@ -85,6 +98,18 @@ bool SceneSerializer::DeserializeFromJSON(const std::string& filepath) {
             auto& sc = m_Scene.Registry().emplace<ScriptComponent>(entity);
             sc.ScriptPath = entJson["Script"].value("ScriptPath", "");
             sc.Active = entJson["Script"].value("Active", true);
+        }
+        if (entJson.contains("CinemaCharacter")) {
+            const auto& cj = entJson["CinemaCharacter"];
+            auto& cc = m_Scene.Registry().emplace<CinemaCharacterComponent>(entity);
+            cc.Role = cj.value("Role", std::string("protagonist"));
+            cc.SyncWithLiveServer = cj.value("SyncWithLiveServer", true);
+            cc.AllowLethalResolution = cj.value("AllowLethalResolution", true);
+            cc.Openness = cj.value("Openness", 0.65f);
+            cc.Conscientiousness = cj.value("Conscientiousness", 0.12f);
+            cc.Extraversion = cj.value("Extraversion", 0.70f);
+            cc.Agreeableness = cj.value("Agreeableness", 0.35f);
+            cc.Neuroticism = cj.value("Neuroticism", 0.30f);
         }
     }
     return true;
