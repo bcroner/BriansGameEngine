@@ -195,9 +195,9 @@ int main() {
                 if (ImGui::MenuItem("Load Group 12 Crystals (ZnCl2, CdI2, HgCl2)")) {
                     struct CrystalSpec { const char* name; const char* path; float x; glm::vec4 col; };
                     CrystalSpec specs[3] = {
-                        {"ZnCl2_Network", "Sandbox/Crystals/zncl2_network.bdb", -3.2f, {0.30f, 0.85f, 1.00f, 1.0f}},
+                        {"ZnCl2_Network", "Sandbox/Crystals/zncl2_network.bdb", -1.4f, {0.30f, 0.85f, 1.00f, 1.0f}},
                         {"CdI2_Layers",   "Sandbox/Crystals/cdi2_layers.bdb",    0.0f, {1.00f, 0.78f, 0.25f, 1.0f}},
-                        {"HgCl2_Crystal", "Sandbox/Crystals/hgcl2_crystal.bdb",  3.2f, {0.95f, 0.35f, 0.55f, 1.0f}}
+                        {"HgCl2_Crystal", "Sandbox/Crystals/hgcl2_crystal.bdb",  1.4f, {0.95f, 0.35f, 0.55f, 1.0f}}
                     };
                     for (const auto& sp : specs) {
                         std::string resolved = fs::exists(sp.path) ? sp.path : (std::string("../") + sp.path);
@@ -205,7 +205,9 @@ int main() {
                             consoleLogs.push_back(std::string("[Crystals Error] Missing file: ") + sp.path);
                         } else {
                             auto ce = activeScene.CreateEntity(sp.name);
-                            activeScene.Registry().get<BGE::TransformComponent>(ce).Position = {sp.x, 2.2f, 0.0f};
+                            auto& ctc = activeScene.Registry().get<BGE::TransformComponent>(ce);
+                            ctc.Position = {sp.x, 3.2f + std::abs(sp.x) * 0.7f, 0.0f};
+                            ctc.Rotation = {15.0f * sp.x, 25.0f, -12.0f * sp.x};
                             auto& cmc = activeScene.Registry().emplace<BGE::MeshRendererComponent>(ce);
                             cmc.AssetPath = resolved;
                             auto cmesh = brians_engine::ddg::LoadBdbAsPbrMesh(resolved);
@@ -215,11 +217,9 @@ int main() {
                                 cmc.Metallic = cmesh.MetallicFactor; cmc.Roughness = cmesh.RoughnessFactor;
                                 viewportRenderer.UploadMeshForEntity(static_cast<uint32_t>(ce), cmesh);
                             }
-                            if (fs::exists("Sandbox/Crystals/crystal_lattice_vibration.lua")) {
-                                auto& csc = activeScene.Registry().emplace<BGE::ScriptComponent>(ce);
-                                csc.ScriptPath = "Sandbox/Crystals/crystal_lattice_vibration.lua";
-                                csc.Active = true;
-                            }
+                            auto& crb = activeScene.Registry().emplace<BGE::RigidBodyComponent>(ce);
+                            crb.Type = BGE::RigidBodyComponent::BodyType::Dynamic;
+                            crb.BoxHalfExtents = {1.1f, 1.1f, 1.1f};
                             selectedEntity = ce;
                         }
                     }
@@ -239,7 +239,9 @@ int main() {
                             consoleLogs.push_back(std::string("[Crystals Error] Missing file: ") + sp.path);
                         } else {
                             auto ce = activeScene.CreateEntity(sp.name);
-                            activeScene.Registry().get<BGE::TransformComponent>(ce).Position = {sp.x, 2.2f, 0.0f};
+                            auto& ctc = activeScene.Registry().get<BGE::TransformComponent>(ce);
+                            ctc.Position = {sp.x, 3.2f + std::abs(sp.x) * 0.7f, 0.0f};
+                            ctc.Rotation = {15.0f * sp.x, 25.0f, -12.0f * sp.x};
                             auto& cmc = activeScene.Registry().emplace<BGE::MeshRendererComponent>(ce);
                             cmc.AssetPath = resolved;
                             auto cmesh = brians_engine::ddg::LoadBdbAsPbrMesh(resolved);
@@ -249,11 +251,9 @@ int main() {
                                 cmc.Metallic = cmesh.MetallicFactor; cmc.Roughness = cmesh.RoughnessFactor;
                                 viewportRenderer.UploadMeshForEntity(static_cast<uint32_t>(ce), cmesh);
                             }
-                            if (fs::exists("Sandbox/Crystals/crystal_lattice_vibration.lua")) {
-                                auto& csc = activeScene.Registry().emplace<BGE::ScriptComponent>(ce);
-                                csc.ScriptPath = "Sandbox/Crystals/crystal_lattice_vibration.lua";
-                                csc.Active = true;
-                            }
+                            auto& crb = activeScene.Registry().emplace<BGE::RigidBodyComponent>(ce);
+                            crb.Type = BGE::RigidBodyComponent::BodyType::Dynamic;
+                            crb.BoxHalfExtents = {1.1f, 1.1f, 1.1f};
                             selectedEntity = ce;
                         }
                     }

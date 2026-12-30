@@ -123,7 +123,12 @@ void PhysicsWorld::OnPlayStart(Scene& scene) {
         if (!shapeRes.IsValid()) continue;
         EMotionType motion = (rb.Type == RigidBodyComponent::BodyType::Static) ? EMotionType::Static : EMotionType::Dynamic;
         ObjectLayer layer = (rb.Type == RigidBodyComponent::BodyType::Static) ? Layers::NON_MOVING : Layers::MOVING;
-        BodyCreationSettings bcs(shapeRes.Get(), RVec3(tc.Position.x, tc.Position.y, tc.Position.z), Quat::sIdentity(), motion, layer);
+        Quat initRot = Quat::sEulerAngles(Vec3(glm::radians(tc.Rotation.x), glm::radians(tc.Rotation.y), glm::radians(tc.Rotation.z)));
+        BodyCreationSettings bcs(shapeRes.Get(), RVec3(tc.Position.x, tc.Position.y, tc.Position.z), initRot, motion, layer);
+        if (motion == EMotionType::Dynamic) {
+            bcs.mRestitution = 0.45f;
+            bcs.mFriction = 0.55f;
+        }
         Body* body = bi.CreateBody(bcs);
         if (body) {
             bi.AddBody(body->GetID(), EActivation::Activate);
@@ -145,7 +150,10 @@ void PhysicsWorld::Step(Scene& scene, float deltaTime) {
         if (!rb.Initialized || rb.Type == RigidBodyComponent::BodyType::Static) continue;
         BodyID id(rb.JoltBodyID);
         RVec3 pos = bi.GetCenterOfMassPosition(id);
+        Quat rot = bi.GetRotation(id);
+        Vec3 euler = rot.GetEulerAngles();
         tc.Position = {static_cast<float>(pos.GetX()), static_cast<float>(pos.GetY()), static_cast<float>(pos.GetZ())};
+        tc.Rotation = {glm::degrees(euler.GetX()), glm::degrees(euler.GetY()), glm::degrees(euler.GetZ())};
     }
 }
 
