@@ -259,6 +259,29 @@ int main() {
                     }
                     consoleLogs.push_back("[Crystals] Spawned NaCl, Diamond, Ice Ih, and Perovskite!");
                 }
+                if (ImGui::MenuItem("Load Sci-Fi Fractal Orbit Showcase")) {
+                    const std::string luaPath = "Sandbox/FractalCosmos/fractal_orbit.lua";
+                    auto spawnNode = [&](const std::string& n, glm::vec3 pos, glm::vec3 scl, glm::vec4 col, float met) {
+                        auto e = activeScene.CreateEntity(n);
+                        auto& tc = activeScene.Registry().get<BGE::TransformComponent>(e);
+                        tc.Position = pos; tc.Scale = scl;
+                        auto& mc = activeScene.Registry().emplace<BGE::MeshRendererComponent>(e);
+                        mc.BaseColor = col; mc.Metallic = met; mc.Roughness = 0.2f;
+                        if (fs::exists(luaPath)) {
+                            auto& sc = activeScene.Registry().emplace<BGE::ScriptComponent>(e);
+                            sc.ScriptPath = luaPath; sc.Active = true;
+                        }
+                        return e;
+                    };
+                    selectedEntity = spawnNode("FractalCore_Star", {0.0f, 2.6f, 0.0f}, {1.2f, 1.2f, 1.2f}, {1.0f, 0.78f, 0.22f, 1.0f}, 0.8f);
+                    for (int i = 1; i <= 4; ++i) {
+                        spawnNode("FractalRing_" + std::to_string(i), {3.2f, 2.6f, 0.0f}, {0.48f, 0.48f, 0.48f}, {0.25f, 0.82f, 1.0f, 1.0f}, 0.5f);
+                        for (int j = 1; j <= 2; ++j) {
+                            spawnNode("FractalSub_" + std::to_string(i) + "_" + std::to_string(j), {4.0f, 2.6f, 0.0f}, {0.20f, 0.20f, 0.20f}, {0.95f, 0.42f, 0.88f, 1.0f}, 0.3f);
+                        }
+                    }
+                    consoleLogs.push_back("[FractalCosmos] Spawned 13-body nested fractal orbit showcase!");
+                }
                 if (ImGui::MenuItem("Load Arena Wave Shooter Template")) {
                     BGE::SceneSerializer s(activeScene);
                     if (s.DeserializeFromJSON("Sandbox/ArenaWaveShooter/arena_wave_shooter.bge.json")) {
