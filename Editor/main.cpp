@@ -200,12 +200,15 @@ int main() {
                         {"HgCl2_Crystal", "Sandbox/Crystals/hgcl2_crystal.bdb",  3.2f, {0.95f, 0.35f, 0.55f, 1.0f}}
                     };
                     for (const auto& sp : specs) {
-                        if (fs::exists(sp.path)) {
+                        std::string resolved = fs::exists(sp.path) ? sp.path : (std::string("../") + sp.path);
+                        if (!fs::exists(resolved)) {
+                            consoleLogs.push_back(std::string("[Crystals Error] Missing file: ") + sp.path);
+                        } else {
                             auto ce = activeScene.CreateEntity(sp.name);
                             activeScene.Registry().get<BGE::TransformComponent>(ce).Position = {sp.x, 2.2f, 0.0f};
                             auto& cmc = activeScene.Registry().emplace<BGE::MeshRendererComponent>(ce);
-                            cmc.AssetPath = sp.path;
-                            auto cmesh = brians_engine::ddg::LoadBdbAsPbrMesh(sp.path);
+                            cmc.AssetPath = resolved;
+                            auto cmesh = brians_engine::ddg::LoadBdbAsPbrMesh(resolved);
                             if (cmesh.Valid) {
                                 cmc.Loaded = true; cmc.BaseColor = cmesh.BaseColorFactor;
                                 cmc.HasAlbedoTex = cmesh.AlbedoTexture.Valid;
@@ -231,12 +234,15 @@ int main() {
                         {"Perovskite_CaTiO3", "Sandbox/Crystals/perovskite_catio3.bdb",  4.8f}
                     };
                     for (const auto& sp : specs) {
-                        if (fs::exists(sp.path)) {
+                        std::string resolved = fs::exists(sp.path) ? sp.path : (std::string("../") + sp.path);
+                        if (!fs::exists(resolved)) {
+                            consoleLogs.push_back(std::string("[Crystals Error] Missing file: ") + sp.path);
+                        } else {
                             auto ce = activeScene.CreateEntity(sp.name);
                             activeScene.Registry().get<BGE::TransformComponent>(ce).Position = {sp.x, 2.2f, 0.0f};
                             auto& cmc = activeScene.Registry().emplace<BGE::MeshRendererComponent>(ce);
-                            cmc.AssetPath = sp.path;
-                            auto cmesh = brians_engine::ddg::LoadBdbAsPbrMesh(sp.path);
+                            cmc.AssetPath = resolved;
+                            auto cmesh = brians_engine::ddg::LoadBdbAsPbrMesh(resolved);
                             if (cmesh.Valid) {
                                 cmc.Loaded = true; cmc.BaseColor = cmesh.BaseColorFactor;
                                 cmc.HasAlbedoTex = cmesh.AlbedoTexture.Valid;
