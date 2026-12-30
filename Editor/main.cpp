@@ -7,6 +7,7 @@
 #include "../Engine/AI/CinemaNpcEcsSystem.hpp"
 #include "Panels/GenerativeCinemaPanel.hpp"
 #include "Editor/Panels/ProfilerPanel.hpp"
+#include "Editor/Panels/FurnishingsPanel.hpp"
 #include "Engine/Audio/SpatialAudioEngine.hpp"
 #include <chrono>
 #include "../Engine/Editor/ViewportOverlays.hpp"
@@ -62,6 +63,7 @@ int main() {
 
     BGE::SpatialAudioEngine::Get().Initialize();
     static BGE::ProfilerPanel s_ProfilerPanel;
+    static BGE::FurnishingsPanel s_FurnishingsPanel;
     static auto s_LastFrameTime = std::chrono::high_resolution_clock::now();
     if (!glfwInit()) return -1;
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
@@ -816,6 +818,7 @@ int main() {
 
             static BGE::AssetGenPanel s_AssetGenPanel;
     BGE::SetupAndRenderAssetGenPanel(s_AssetGenPanel, activeScene, viewportRenderer);
+    s_FurnishingsPanel.OnImGuiRender(activeScene, viewportRenderer);
     
         {
             auto now = std::chrono::high_resolution_clock::now();

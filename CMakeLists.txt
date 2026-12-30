@@ -162,6 +162,36 @@ endif()
 
 
 
+# --- BriansFurnishings Parametric Interior CAD Integration ---
+option(BGE_BUILD_FURNISHINGS "Build and link BriansFurnishings into BriansGameEditor" ON)
+if(BGE_BUILD_FURNISHINGS)
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../BriansFurnishings/CMakeLists.txt")
+        add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../BriansFurnishings" "${CMAKE_BINARY_DIR}/brians_furnishings_subbuild")
+    else()
+        include(FetchContent)
+        set(_BF_GH "github.com")
+        string(JOIN "/" _BF_REPO "https:/" "${_BF_GH}" "bcroner" "BriansFurnishings")
+        FetchContent_Declare(
+            brians_furnishings_ext
+            GIT_REPOSITORY "${_BF_REPO}"
+            GIT_TAG main
+        )
+        FetchContent_MakeAvailable(brians_furnishings_ext)
+    endif()
+
+    if(TARGET BriansFurnishings AND TARGET BriansGameEditor)
+        target_link_libraries(BriansGameEditor PRIVATE BriansFurnishings)
+        target_compile_definitions(BriansGameEditor PRIVATE BGE_HAS_BRIANS_FURNISHINGS=1)
+        if(WIN32)
+            add_custom_command(TARGET BriansGameEditor POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                $<TARGET_FILE:BriansFurnishings>
+                $<TARGET_FILE_DIR:BriansGameEditor>
+            )
+        endif()
+    endif()
+endif()
+
 # --- Unit Tests for SpatialAudioEngine, ProfilerPanel & SceneSerializer ---
 if(NOT EMSCRIPTEN)
     enable_testing()
