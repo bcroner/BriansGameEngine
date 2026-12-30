@@ -222,6 +222,37 @@ int main() {
                     }
                     consoleLogs.push_back("[Crystals] Spawned ZnCl2, CdI2, and HgCl2 crystal manifolds!");
                 }
+                if (ImGui::MenuItem("Load Classic Crystal Unit Cells (NaCl, Diamond, Ice Ih, Perovskite)")) {
+                    struct ClassicSpec { const char* name; const char* path; float x; };
+                    ClassicSpec specs[] = {
+                        {"NaCl_RockSalt",     "Sandbox/Crystals/nacl_rocksalt.bdb",     -4.8f},
+                        {"Diamond_Cubic",     "Sandbox/Crystals/diamond_cubic.bdb",     -1.6f},
+                        {"Ice_Ih_Hexagonal",  "Sandbox/Crystals/ice_ih_hexagonal.bdb",   1.6f},
+                        {"Perovskite_CaTiO3", "Sandbox/Crystals/perovskite_catio3.bdb",  4.8f}
+                    };
+                    for (const auto& sp : specs) {
+                        if (fs::exists(sp.path)) {
+                            auto ce = activeScene.CreateEntity(sp.name);
+                            activeScene.Registry().get<BGE::TransformComponent>(ce).Position = {sp.x, 2.2f, 0.0f};
+                            auto& cmc = activeScene.Registry().emplace<BGE::MeshRendererComponent>(ce);
+                            cmc.AssetPath = sp.path;
+                            auto cmesh = brians_engine::ddg::LoadBdbAsPbrMesh(sp.path);
+                            if (cmesh.Valid) {
+                                cmc.Loaded = true; cmc.BaseColor = cmesh.BaseColorFactor;
+                                cmc.HasAlbedoTex = cmesh.AlbedoTexture.Valid;
+                                cmc.Metallic = cmesh.MetallicFactor; cmc.Roughness = cmesh.RoughnessFactor;
+                                viewportRenderer.UploadMeshForEntity(static_cast<uint32_t>(ce), cmesh);
+                            }
+                            if (fs::exists("Sandbox/Crystals/crystal_lattice_vibration.lua")) {
+                                auto& csc = activeScene.Registry().emplace<BGE::ScriptComponent>(ce);
+                                csc.ScriptPath = "Sandbox/Crystals/crystal_lattice_vibration.lua";
+                                csc.Active = true;
+                            }
+                            selectedEntity = ce;
+                        }
+                    }
+                    consoleLogs.push_back("[Crystals] Spawned NaCl, Diamond, Ice Ih, and Perovskite!");
+                }
                 if (ImGui::MenuItem("Load Arena Wave Shooter Template")) {
                     BGE::SceneSerializer s(activeScene);
                     if (s.DeserializeFromJSON("Sandbox/ArenaWaveShooter/arena_wave_shooter.bge.json")) {
@@ -381,7 +412,7 @@ int main() {
                                 ImGui::Text("DEC Mean Curvature (H_avg): %.4f", cm.avg_mean_curvature);
                                 ImGui::Text("WoS Inscribed Radius: %.4f | Ray Diff: %.4f", cm.wos_center_radius, cm.ray_diff_spread);
                                 ImGui::Separator();
-                                ImGui::TextDisabled("CPK Legend: Zn=Slate | Cd=Gold | Hg=Silver | Cl=Green | I=Violet");
+                                ImGui::TextDisabled("CPK: Zn=Slate Cd=Gold Hg=Silver Cl=Green I=Violet Na=Purple C=Grey O=Red H=White Ca=Emerald Ti=Steel");
                             }
                         }
                     }
