@@ -405,6 +405,7 @@ int main() {
                             if (cm.valid && ImGui::CollapsingHeader("Crystallography & DEC Readout", ImGuiTreeNodeFlags_DefaultOpen)) {
                                 ImGui::TextColored(ImVec4(0.40f, 0.90f, 1.00f, 1.0f), "Species: %s", cm.formula.c_str());
                                 ImGui::TextWrapped("Lattice: %s", cm.topology.c_str());
+                                ImGui::TextWrapped("Stoichiometry (BDB1 Z-Tags): %s", cm.composition.c_str());
                                 ImGui::Separator();
                                 ImGui::Text("Topology: %u Verts | %u Faces | %u Cotan Edges", cm.vertex_count, cm.face_count, cm.cotan_edge_count);
                                 ImGui::Text("Bond/Edge Length (min / mean / max): %.3f / %.3f / %.3f A", cm.min_edge_len, cm.mean_edge_len, cm.max_edge_len);

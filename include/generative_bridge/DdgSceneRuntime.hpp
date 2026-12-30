@@ -54,6 +54,7 @@ struct LoadedDdgMesh {
     std::vector<std::array<uint32_t, 3>> faces;
     std::vector<CotanEdge>               cotan_edges;
     std::vector<float>                   mean_curvature;
+    std::vector<uint8_t>                 atomic_numbers;
     Vec3f                                bbox_min{};
     Vec3f                                bbox_max{};
 };
@@ -101,6 +102,12 @@ public:
         mesh.cotan_edges.resize(hdr.edge_count);
         for (uint32_t i = 0; i < hdr.edge_count; ++i) {
             read_pod(mesh.cotan_edges[i]);
+        }
+
+        if ((hdr.flags & 0x0004u) != 0 && off + hdr.vertex_count <= blob.size()) {
+            mesh.atomic_numbers.resize(hdr.vertex_count);
+            std::memcpy(mesh.atomic_numbers.data(), blob.data() + off, hdr.vertex_count);
+            off += hdr.vertex_count;
         }
 
         // If BDB1 archive omits precomputed cotan edges (edge_count == 0), derive them on the fly from faces
