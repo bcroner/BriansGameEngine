@@ -9,6 +9,9 @@
 #include <Jolt/Physics/PhysicsSettings.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
+#include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
+#include "generative_bridge/BdbPbrBridge.hpp"
+#include <filesystem>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 
 using namespace JPH;
@@ -93,8 +96,30 @@ void PhysicsWorld::OnPlayStart(Scene& scene) {
     for (auto e : view) {
         auto& tc = view.get<TransformComponent>(e);
         auto& rb = view.get<RigidBodyComponent>(e);
-        BoxShapeSettings shapeSettings(Vec3(rb.BoxHalfExtents.x, rb.BoxHalfExtents.y, rb.BoxHalfExtents.z));
-        ShapeSettings::ShapeResult shapeRes = shapeSettings.Create();
+        ShapeSettings::ShapeResult shapeRes;
+        bool builtHull = false;
+        if (scene.Registry().all_of<MeshRendererComponent>(e)) {
+            const auto& mc = scene.Registry().get<MeshRendererComponent>(e);
+            if (mc.AssetPath.ends_with(".bdb") && std::filesystem::exists(mc.AssetPath)) {
+                auto mesh = brians_engine::ddg::LoadBdbAsPbrMesh(mc.AssetPath);
+                if (mesh.Valid && mesh.Positions.size() >= 12) {
+                    Array<Vec3> hullPts;
+                    hullPts.reserve(mesh.Positions.size() / 3);
+                    for (size_t i = 0; i + 2 < mesh.Positions.size(); i += 3) {
+                        hullPts.push_back(Vec3(mesh.Positions[i] * tc.Scale.x,
+                                               mesh.Positions[i + 1] * tc.Scale.y,
+                                               mesh.Positions[i + 2] * tc.Scale.z));
+                    }
+                    ConvexHullShapeSettings hullSettings(hullPts, 0.02f);
+                    shapeRes = hullSettings.Create();
+                    builtHull = shapeRes.IsValid();
+                }
+            }
+        }
+        if (!builtHull) {
+            BoxShapeSettings shapeSettings(Vec3(rb.BoxHalfExtents.x, rb.BoxHalfExtents.y, rb.BoxHalfExtents.z));
+            shapeRes = shapeSettings.Create();
+        }
         if (!shapeRes.IsValid()) continue;
         EMotionType motion = (rb.Type == RigidBodyComponent::BodyType::Static) ? EMotionType::Static : EMotionType::Dynamic;
         ObjectLayer layer = (rb.Type == RigidBodyComponent::BodyType::Static) ? Layers::NON_MOVING : Layers::MOVING;

@@ -420,6 +420,16 @@ int main() {
                                 ImGui::Text("WoS Inscribed Radius: %.4f | Ray Diff: %.4f", cm.wos_center_radius, cm.ray_diff_spread);
                                 ImGui::Separator();
                                 ImGui::TextDisabled("CPK: Zn=Slate Cd=Gold Hg=Silver Cl=Green I=Violet Na=Purple C=Grey O=Red H=White Ca=Emerald Ti=Steel");
+                                if (!reg.all_of<BGE::RigidBodyComponent>(selectedEntity)) {
+                                    if (ImGui::Button("+ Add Jolt Convex-Hull Physics Collider")) {
+                                        auto& crb = reg.emplace<BGE::RigidBodyComponent>(selectedEntity);
+                                        crb.Type = BGE::RigidBodyComponent::BodyType::Dynamic;
+                                        crb.BoxHalfExtents = {1.1f, 1.1f, 1.1f};
+                                        consoleLogs.push_back("[Physics] Added Jolt ConvexHull collider to crystal!");
+                                    }
+                                } else {
+                                    ImGui::TextColored(ImVec4(0.4f, 1.0f, 0.5f, 1.0f), "[Physics] Jolt ConvexHull Collider Active");
+                                }
                             }
                         }
                     }
@@ -615,8 +625,13 @@ int main() {
             }
             if (ImGui::Begin("Asset Browser", &showAssetBrowser)) {
         {
+            static int s_SupercellDim = 1;
             if (assetDir.has_parent_path() && ImGui::Button(".. (Up)")) assetDir = assetDir.parent_path();
             ImGui::SameLine(); ImGui::Text("Folder: %s", assetDir.string().c_str());
+            ImGui::Text("CIF Supercell:");
+            ImGui::SameLine(); if (ImGui::RadioButton("1x1x1", s_SupercellDim == 1)) s_SupercellDim = 1;
+            ImGui::SameLine(); if (ImGui::RadioButton("2x2x2", s_SupercellDim == 2)) s_SupercellDim = 2;
+            ImGui::SameLine(); if (ImGui::RadioButton("3x3x3", s_SupercellDim == 3)) s_SupercellDim = 3;
             ImGui::Separator();
             for (const auto& entry : fs::directory_iterator(assetDir)) {
                 std::string name = entry.path().filename().string();
@@ -629,8 +644,10 @@ int main() {
                         std::string ext = entry.path().extension().string();
                         std::string fullPath = entry.path().string();
                         if (ext == ".cif") {
-                            std::string outBdb = fullPath + ".bdb";
-                            std::string cmd = "PYTHONPATH=../BriansAssetGenerator python3 ../BriansAssetGenerator/bag/cif_importer.py \"" + fullPath + "\" \"" + outBdb + "\"";
+                            std::string scTag = std::to_string(s_SupercellDim) + "x" + std::to_string(s_SupercellDim) + "x" + std::to_string(s_SupercellDim);
+                            std::string outBdb = fullPath + "." + scTag + ".bdb";
+                            std::string dims = std::to_string(s_SupercellDim) + " " + std::to_string(s_SupercellDim) + " " + std::to_string(s_SupercellDim);
+                            std::string cmd = "PYTHONPATH=../BriansAssetGenerator python3 ../BriansAssetGenerator/bag/cif_importer.py \"" + fullPath + "\" \"" + outBdb + "\" " + dims;
                             int rc = std::system(cmd.c_str());
                             if (rc == 0 && fs::exists(outBdb)) {
                                 fullPath = outBdb;
@@ -643,7 +660,10 @@ int main() {
                         if (ext == ".glb" || ext == ".gltf" || ext == ".bdb") {
                             auto e = activeScene.CreateEntity(entry.path().stem().string());
                             if (ext == ".bdb") {
-                                activeScene.Registry().get<BGE::TransformComponent>(e).Position = {0.0f, 2.2f, 0.0f};
+                                activeScene.Registry().get<BGE::TransformComponent>(e).Position = {0.0f, 3.2f, 0.0f};
+                                auto& crb = activeScene.Registry().emplace<BGE::RigidBodyComponent>(e);
+                                crb.Type = BGE::RigidBodyComponent::BodyType::Dynamic;
+                                crb.BoxHalfExtents = {1.1f, 1.1f, 1.1f};
                                 if (fs::exists("Sandbox/Crystals/crystal_lattice_vibration.lua")) {
                                     auto& csc = activeScene.Registry().emplace<BGE::ScriptComponent>(e);
                                     csc.ScriptPath = "Sandbox/Crystals/crystal_lattice_vibration.lua";
