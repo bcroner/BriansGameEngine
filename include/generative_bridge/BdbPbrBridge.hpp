@@ -24,7 +24,8 @@ inline int AtomicNumberToCpkSlot(uint8_t z) {
         case 1:  return 9;  // H
         case 20: return 10; // Ca
         case 22: return 11; // Ti
-        default: return 12; // Neutral
+        case 14: return 12; // Si
+        default: return 13; // Neutral
     }
 }
 
@@ -33,7 +34,7 @@ inline const char* AtomicNumberSymbol(uint8_t z) {
         case 1: return "H";   case 6: return "C";   case 8: return "O";
         case 11: return "Na"; case 17: return "Cl"; case 20: return "Ca";
         case 22: return "Ti"; case 30: return "Zn"; case 48: return "Cd";
-        case 53: return "I";  case 80: return "Hg"; default: return "?";
+        case 53: return "I";  case 80: return "Hg"; case 14: return "Si"; default: return "El";
     }
 }
 
@@ -53,7 +54,7 @@ inline BGE::EmbeddedTexture CreateCpkPaletteTexture() {
         {250, 250, 255, 255}, //  9: H
         { 61, 225,   0, 255}, // 10: Ca
         {155, 185, 215, 255}, // 11: Ti
-        {255, 255, 255, 255}, {255, 255, 255, 255},
+        {240, 200, 160, 255}, {255, 255, 255, 255},
         {255, 255, 255, 255}, {255, 255, 255, 255}
     };
     tex.Pixels.resize(16 * 4);
@@ -149,6 +150,8 @@ inline CrystalInspectorMetrics AnalyzeBdbCrystallography(const std::string& bdb_
         else if (lower.find("diamond") != std::string::npos) { m.formula = "C / Si (Diamond Cubic)"; m.topology = "sp3 Tetrahedral Covalent Network (Fd-3m, CN = 4, 109.5 deg)"; }
         else if (lower.find("ice_ih") != std::string::npos) { m.formula = "H2O (Hexagonal Ice Ih)"; m.topology = "Puckered Hexagonal Hydrogen-Bonded Cage (P6_3/mmc, CN = 4)"; }
         else if (lower.find("perovskite") != std::string::npos) { m.formula = "CaTiO3 (Cubic Perovskite ABX3)"; m.topology = "Corner-Sharing TiO6 Octahedra + 12-Coord Ca2+ Cage (Pm-3m)"; }
+        else if (lower.find("rutile") != std::string::npos) { m.formula = "TiO2 (Rutile Tetragonal)"; m.topology = "Edge- & Corner-Sharing TiO6 Octahedral Chains (P4_2/mnm)"; }
+        else if (lower.find("quartz") != std::string::npos) { m.formula = "SiO2 (Alpha-Quartz Trigonal)"; m.topology = "Chiral Helical SiO4 Tetrahedral Framework (P3_121)"; }
 
         m.vertex_count = static_cast<uint32_t>(ddg.vertices.size());
         m.face_count = static_cast<uint32_t>(ddg.faces.size());

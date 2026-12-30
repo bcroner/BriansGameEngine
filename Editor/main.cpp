@@ -628,6 +628,18 @@ int main() {
                     else {
                         std::string ext = entry.path().extension().string();
                         std::string fullPath = entry.path().string();
+                        if (ext == ".cif") {
+                            std::string outBdb = fullPath + ".bdb";
+                            std::string cmd = "PYTHONPATH=../BriansAssetGenerator python3 ../BriansAssetGenerator/bag/cif_importer.py \"" + fullPath + "\" \"" + outBdb + "\"";
+                            int rc = std::system(cmd.c_str());
+                            if (rc == 0 && fs::exists(outBdb)) {
+                                fullPath = outBdb;
+                                ext = ".bdb";
+                                consoleLogs.push_back("[CIF Importer] Converted & loaded: " + name);
+                            } else {
+                                consoleLogs.push_back("[CIF Importer] Failed to convert: " + name);
+                            }
+                        }
                         if (ext == ".glb" || ext == ".gltf" || ext == ".bdb") {
                             auto e = activeScene.CreateEntity(entry.path().stem().string());
                             if (ext == ".bdb") {
