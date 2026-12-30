@@ -1,3 +1,4 @@
+#include "../AI/GenerativeGamingBridge.hpp"
 #include "ScriptEngine.hpp"
 #include "../ECS/Components.hpp"
 #include <iostream>

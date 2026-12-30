@@ -6,3 +6,5 @@ cmake-build-*/
 *.vcxproj*
 .vscode/
 .idea/
+imgui.ini
+dist/

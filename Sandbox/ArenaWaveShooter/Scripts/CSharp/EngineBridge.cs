@@ -40,3 +40,25 @@ namespace ArenaWaveShooter
         public static extern void LoadScene(string scenePath);
     }
 }
+
+// Extension methods for LAN Phone Gamepad & Fire TV Receiver (:8081)
+namespace ArenaWaveShooter
+{
+    public static class RemoteBridge
+    {
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.InternalCall)]
+        public static extern Vector3 GetPhoneLeftStick();
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.InternalCall)]
+        public static extern Vector3 GetPhoneRightStick();
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.InternalCall)]
+        public static extern bool IsPhoneTriggerDown();
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.InternalCall)]
+        public static extern bool ConsumeFireTvStrike();
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.InternalCall)]
+        public static extern void EmitNarrativeEvent(string eventType, string actorRole, string targetRole, float magnitude);
+    }
+}

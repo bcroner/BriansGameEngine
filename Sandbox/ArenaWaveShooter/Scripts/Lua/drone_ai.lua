@@ -1,4 +1,4 @@
--- SeekerDrone AI behavior (BriansGameEngine Lua Scripting Bridge)
+-- SeekerDrone AI behavior with GenerativeGamingBridge Narrative Telemetry
 local speed = 4.6
 local hoverTime = 0.0
 local hp = 2
@@ -31,13 +31,24 @@ function OnUpdate(entity, dt)
 end
 
 function OnTriggerEnter(entity, other)
-    if GetTag(other) == "Projectile" then
+    local tag = GetTag(other)
+    if tag == "Projectile" then
         hp = hp - 1
         DestroyEntity(other)
+        if EmitNarrativeEvent then
+            EmitNarrativeEvent("COMBAT_HIT", "protagonist", "antagonist", 0.18)
+        end
         if hp <= 0 then
             SpawnParticles("Sparks", GetPosition(entity), 24)
             NotifyCSharp("ArenaWaveShooter.WaveDirector", "RegisterKill", 100)
+            if EmitNarrativeEvent then
+                EmitNarrativeEvent("VICTORY", "protagonist", "antagonist", 0.30)
+            end
             DestroyEntity(entity)
+        end
+    elseif tag == "Player" then
+        if EmitNarrativeEvent then
+            EmitNarrativeEvent("AXIOM_VIOLATION", "antagonist", "protagonist", 0.35)
         end
     end
 end

@@ -7,11 +7,23 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 include(FetchContent)
 
+if(EMSCRIPTEN)
+    if(EXISTS "${CMAKE_SOURCE_DIR}/build/_deps/glm-src")
+        set(FETCHCONTENT_SOURCE_DIR_GLM "${CMAKE_SOURCE_DIR}/build/_deps/glm-src" CACHE PATH "" FORCE)
+    endif()
+    if(EXISTS "${CMAKE_SOURCE_DIR}/build/_deps/json-src")
+        set(FETCHCONTENT_SOURCE_DIR_JSON "${CMAKE_SOURCE_DIR}/build/_deps/json-src" CACHE PATH "" FORCE)
+    endif()
+    FetchContent_Declare(glm  GIT_REPOSITORY "https://github.com/g-truc/glm.git"    GIT_TAG 1.0.1)
+    FetchContent_Declare(json GIT_REPOSITORY "https://github.com/nlohmann/json.git" GIT_TAG v3.11.3)
+    FetchContent_MakeAvailable(glm json)
+else()
 FetchContent_Declare(glfw     GIT_REPOSITORY "https://github.com/glfw/glfw.git"            GIT_TAG 3.4)
 FetchContent_Declare(glm      GIT_REPOSITORY "https://github.com/g-truc/glm.git"          GIT_TAG 1.0.1)
 FetchContent_Declare(entt     GIT_REPOSITORY "https://github.com/skypjack/entt.git"       GIT_TAG v3.13.2)
 FetchContent_Declare(json     GIT_REPOSITORY "https://github.com/nlohmann/json.git"       GIT_TAG v3.11.3)
 FetchContent_Declare(imgui    GIT_REPOSITORY "https://github.com/ocornut/imgui.git"       GIT_TAG docking)
+set(LUA_BUILD_TESTS OFF CACHE INTERNAL "" FORCE)
 FetchContent_Declare(lua      GIT_REPOSITORY "https://github.com/walterschell/Lua.git"    GIT_TAG v5.4.5)
 FetchContent_Declare(sol2     GIT_REPOSITORY "https://github.com/ThePhD/sol2.git"         GIT_TAG v3.3.1)
 FetchContent_Declare(httplib  GIT_REPOSITORY "https://github.com/yhirose/cpp-httplib.git" GIT_TAG v0.18.0)
@@ -65,11 +77,6 @@ add_library(BriansEngineCore STATIC
     Engine/Serialization/PrefabSystem.cpp
     Engine/Serialization/GLBAssetLoader.cpp
     Engine/Renderer/ViewportRenderer.cpp
-    Engine/Physics/PhysicsWorld.cpp
-    Engine/Audio/AudioEngine.cpp
-    Engine/World/TerrainSystem.cpp
-    Engine/FX/ParticleSystem.cpp
-    Engine/AI/NavMeshSystem.cpp
 )
 target_include_directories(BriansEngineCore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/Engine ${tinygltf_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty)
 target_link_libraries(BriansEngineCore PUBLIC
@@ -132,7 +139,7 @@ endif()
 option(BGE_BUILD_MODELING_TOOL "Build BWGF3DModelingTool alongside BriansGameEditor" ON)
 if(BGE_BUILD_MODELING_TOOL)
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../BWGF3DModelingTool/CMakeLists.txt")
-        add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../BWGF3DModelingTool" "${CMAKE_BINARY_DIR}/tools/BWGF3DModelingTool")
+        add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../BWGF3DModelingTool" "${CMAKE_BINARY_DIR}/bwgf_modeler_subbuild")
     else()
         include(FetchContent)
         set(_BWGF_GH "github.com")
@@ -150,5 +157,36 @@ if(BGE_BUILD_MODELING_TOOL)
         target_compile_definitions(BriansGameEditor PRIVATE
             BWGF_MODELER_EXE_PATH="$<TARGET_FILE:bwgf_modeler>"
         )
+    endif()
+endif()
+
+
+
+# --- Unit Tests for SpatialAudioEngine, ProfilerPanel & SceneSerializer ---
+if(NOT EMSCRIPTEN)
+    enable_testing()
+    add_executable(audio_profiler_serializer_test tests/audio_profiler_serializer_test.cpp)
+    target_link_libraries(audio_profiler_serializer_test PRIVATE BGEAudioProfiler BriansEngineCore)
+    add_test(NAME audio_profiler_serializer_test COMMAND audio_profiler_serializer_test)
+endif()
+
+endif() # NOT EMSCRIPTEN
+
+# --- WebAssembly / WebGL2 Standalone Player Target ---
+if(EMSCRIPTEN)
+    add_executable(BriansGamePlayer Web/main_web.cpp)
+    target_include_directories(BriansGamePlayer PRIVATE Engine ${glm_SOURCE_DIR} ${json_SOURCE_DIR}/include)
+    target_link_libraries(BriansGamePlayer PRIVATE glm::glm nlohmann_json::nlohmann_json)
+    set_target_properties(BriansGamePlayer PROPERTIES SUFFIX ".html")
+    target_link_options(BriansGamePlayer PRIVATE
+        "-sUSE_WEBGL2=1"
+        "-sUSE_GLFW=3"
+        "-sFULL_ES3=1"
+        "-sALLOW_MEMORY_GROWTH=1"
+        "-sEXPORTED_RUNTIME_METHODS=['ccall','cwrap']"
+        "--shell-file=${CMAKE_SOURCE_DIR}/Web/shell.html"
+    )
+    if(EXISTS "${CMAKE_SOURCE_DIR}/Sandbox")
+        target_link_options(BriansGamePlayer PRIVATE "--preload-file=${CMAKE_SOURCE_DIR}/Sandbox@/Sandbox")
     endif()
 endif()
