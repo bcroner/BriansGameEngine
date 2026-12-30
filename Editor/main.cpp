@@ -195,7 +195,8 @@ int main() {
                             cmc.AssetPath = sp.path;
                             auto cmesh = brians_engine::ddg::LoadBdbAsPbrMesh(sp.path);
                             if (cmesh.Valid) {
-                                cmc.Loaded = true; cmc.BaseColor = sp.col;
+                                cmc.Loaded = true; cmc.BaseColor = cmesh.BaseColorFactor;
+                                cmc.HasAlbedoTex = cmesh.AlbedoTexture.Valid;
                                 cmc.Metallic = cmesh.MetallicFactor; cmc.Roughness = cmesh.RoughnessFactor;
                                 viewportRenderer.UploadMeshForEntity(static_cast<uint32_t>(ce), cmesh);
                             }
@@ -517,6 +518,7 @@ int main() {
                             auto mesh = (ext == ".bdb") ? brians_engine::ddg::LoadBdbAsPbrMesh(fullPath) : BGE::GLBAssetLoader::LoadGLTFOrGLB(fullPath);
                             if (mesh.Valid) {
                                 mc.Loaded = true; mc.BaseColor = mesh.BaseColorFactor;
+                                mc.HasAlbedoTex = mesh.AlbedoTexture.Valid;
                                 mc.Metallic = mesh.MetallicFactor; mc.Roughness = mesh.RoughnessFactor;
                                 viewportRenderer.UploadMeshForEntity(static_cast<uint32_t>(e), mesh);
                             }
