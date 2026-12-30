@@ -1,3 +1,4 @@
+#include <string_view>
 #include <unordered_map>
 #include "../Engine/Cinema/SpatialAudioBridge.hpp"
 #include "Panels/GenerativeGamingPanel.hpp"
@@ -138,6 +139,16 @@ int main() {
         "[Controls] W/E/R = Gizmos | RMB + WASD = Fly Camera"
     };
 
+    static bool showHierarchy = true;
+    static bool showInspector = true;
+    static bool showViewport = true;
+    static bool showAssetBrowser = true;
+    static bool showAiGenerator = true;
+    static bool showTerrainPostFx = true;
+    static bool showProfiler = true;
+    static bool showConsole = true;
+    static const char* focusWindowName = nullptr;
+
     double lastTime = glfwGetTime();
 
     while (!glfwWindowShouldClose(window)) {
@@ -246,6 +257,35 @@ int main() {
                 }
                 ImGui::EndMenu();
             }
+            if (ImGui::BeginMenu("Window")) {
+                auto toggleItem = [](const char* label, bool& flag) {
+                    if (ImGui::MenuItem(label, nullptr, &flag)) {
+                        if (flag) focusWindowName = label;
+                    }
+                };
+                toggleItem("Scene Hierarchy", showHierarchy);
+                toggleItem("Inspector", showInspector);
+                toggleItem("3D Viewport", showViewport);
+                toggleItem("Asset Browser", showAssetBrowser);
+                toggleItem("AI Scene Generator", showAiGenerator);
+                toggleItem("Terrain & Post-FX", showTerrainPostFx);
+                toggleItem("Profiler & Frame Debugger", showProfiler);
+                toggleItem("Console", showConsole);
+                ImGui::Separator();
+                if (ImGui::MenuItem("Show All Windows")) {
+                    showHierarchy = showInspector = showViewport = showAssetBrowser = true;
+                    showAiGenerator = showTerrainPostFx = showProfiler = showConsole = true;
+                }
+                if (ImGui::MenuItem("Focus Scene Hierarchy")) {
+                    showHierarchy = true;
+                    focusWindowName = "Scene Hierarchy";
+                }
+                if (ImGui::MenuItem("Focus Inspector")) {
+                    showInspector = true;
+                    focusWindowName = "Inspector";
+                }
+                ImGui::EndMenu();
+            }
             ImGui::Separator();
             if (ImGui::RadioButton("Move (W)", gizmoOp == ImGuizmo::TRANSLATE)) gizmoOp = ImGuizmo::TRANSLATE;
             if (ImGui::RadioButton("Rotate (E)", gizmoOp == ImGuizmo::ROTATE)) gizmoOp = ImGuizmo::ROTATE;
@@ -259,7 +299,12 @@ int main() {
             ImGui::EndMainMenuBar();
         }
 
-        ImGui::Begin("Scene Hierarchy");
+        if (showHierarchy) {
+            if (focusWindowName && std::string_view(focusWindowName) == "Scene Hierarchy") {
+                ImGui::SetNextWindowFocus();
+                focusWindowName = nullptr;
+            }
+            if (ImGui::Begin("Scene Hierarchy", &showHierarchy)) {
         {
             std::lock_guard<std::mutex> lock(activeScene.Mutex());
             auto view = activeScene.Registry().view<BGE::TagComponent>();
@@ -268,9 +313,16 @@ int main() {
                 if (ImGui::Selectable(tag.c_str(), selectedEntity == entity)) selectedEntity = entity;
             }
         }
-        ImGui::End();
+            }
+            ImGui::End();
+        }
 
-        ImGui::Begin("Inspector");
+        if (showInspector) {
+            if (focusWindowName && std::string_view(focusWindowName) == "Inspector") {
+                ImGui::SetNextWindowFocus();
+                focusWindowName = nullptr;
+            }
+            if (ImGui::Begin("Inspector", &showInspector)) {
         {
             std::lock_guard<std::mutex> lock(activeScene.Mutex());
             auto& reg = activeScene.Registry();
@@ -442,9 +494,16 @@ int main() {
                 }
             }
         }
-        ImGui::End();
+            }
+            ImGui::End();
+        }
 
-        ImGui::Begin("3D Viewport");
+        if (showViewport) {
+            if (focusWindowName && std::string_view(focusWindowName) == "3D Viewport") {
+                ImGui::SetNextWindowFocus();
+                focusWindowName = nullptr;
+            }
+            if (ImGui::Begin("3D Viewport", &showViewport)) {
         ImVec2 vpPos = ImGui::GetCursorScreenPos();
         ImVec2 avail = ImGui::GetContentRegionAvail();
         if (avail.x > 1.0f && avail.y > 1.0f) {
@@ -507,9 +566,16 @@ int main() {
                 }
             }
         }
-        ImGui::End();
+            }
+            ImGui::End();
+        }
 
-        ImGui::Begin("Asset Browser");
+        if (showAssetBrowser) {
+            if (focusWindowName && std::string_view(focusWindowName) == "Asset Browser") {
+                ImGui::SetNextWindowFocus();
+                focusWindowName = nullptr;
+            }
+            if (ImGui::Begin("Asset Browser", &showAssetBrowser)) {
         {
             if (assetDir.has_parent_path() && ImGui::Button(".. (Up)")) assetDir = assetDir.parent_path();
             ImGui::SameLine(); ImGui::Text("Folder: %s", assetDir.string().c_str());
@@ -564,9 +630,16 @@ int main() {
                 }
             }
         }
-        ImGui::End();
+            }
+            ImGui::End();
+        }
 
-        ImGui::Begin("AI Scene Generator");
+        if (showAiGenerator) {
+            if (focusWindowName && std::string_view(focusWindowName) == "AI Scene Generator") {
+                ImGui::SetNextWindowFocus();
+                focusWindowName = nullptr;
+            }
+            if (ImGui::Begin("AI Scene Generator", &showAiGenerator)) {
         {
             ImGui::InputText("##AIPrompt", aiPromptBuf, sizeof(aiPromptBuf));
             ImGui::SameLine();
@@ -579,9 +652,16 @@ int main() {
             }
             ImGui::TextDisabled("Try: 'spawn 3 neon lights', 'build metallic tower', or 'lua:print(123)'");
         }
-        ImGui::End();
+            }
+            ImGui::End();
+        }
 
-        ImGui::Begin("Terrain & Post-FX");
+        if (showTerrainPostFx) {
+            if (focusWindowName && std::string_view(focusWindowName) == "Terrain & Post-FX") {
+                ImGui::SetNextWindowFocus();
+                focusWindowName = nullptr;
+            }
+            if (ImGui::Begin("Terrain & Post-FX", &showTerrainPostFx)) {
         {
             if (ImGui::CollapsingHeader("Terrain & Foliage Brush", ImGuiTreeNodeFlags_DefaultOpen)) {
                 ImGui::Checkbox("Enable Terrain Sculpt (LMB=Raise, Shift+LMB=Lower)", &sculptMode);
@@ -601,9 +681,16 @@ int main() {
                 ImGui::SliderFloat("Bloom Intensity", &pp.BloomIntensity, 0.0f, 1.5f);
             }
         }
-        ImGui::End();
+            }
+            ImGui::End();
+        }
 
-        ImGui::Begin("Profiler & Frame Debugger");
+        if (showProfiler) {
+            if (focusWindowName && std::string_view(focusWindowName) == "Profiler & Frame Debugger") {
+                ImGui::SetNextWindowFocus();
+                focusWindowName = nullptr;
+            }
+            if (ImGui::Begin("Profiler & Frame Debugger", &showProfiler)) {
         {
             const auto& st = viewportRenderer.GetStats();
             float fps = (dt > 0.0001f) ? (1.0f / dt) : 0.0f;
@@ -619,11 +706,20 @@ int main() {
             ImGui::Text("HDR Post-FX Pass:    %.3f ms", st.PostFXMs);
             ImGui::Text("NavMesh Walkable Cells: %d", navMeshSystem.GetWalkableCellCount());
         }
-        ImGui::End();
+            }
+            ImGui::End();
+        }
 
-        ImGui::Begin("Console");
+        if (showConsole) {
+            if (focusWindowName && std::string_view(focusWindowName) == "Console") {
+                ImGui::SetNextWindowFocus();
+                focusWindowName = nullptr;
+            }
+            if (ImGui::Begin("Console", &showConsole)) {
         for (const auto& line : consoleLogs) ImGui::TextUnformatted(line.c_str());
-        ImGui::End();
+            }
+            ImGui::End();
+        }
 
             static BGE::AssetGenPanel s_AssetGenPanel;
     BGE::SetupAndRenderAssetGenPanel(s_AssetGenPanel, activeScene, viewportRenderer);
