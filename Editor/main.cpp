@@ -819,6 +819,7 @@ int main() {
             static BGE::AssetGenPanel s_AssetGenPanel;
     BGE::SetupAndRenderAssetGenPanel(s_AssetGenPanel, activeScene, viewportRenderer);
     s_FurnishingsPanel.OnImGuiRender(activeScene, viewportRenderer);
+    s_FurnishingsPanel.RenderGizmoOverlay(viewportRenderer.GetViewMatrix(), viewportRenderer.GetProjectionMatrix(), activeScene, viewportRenderer);
     
         {
             auto now = std::chrono::high_resolution_clock::now();

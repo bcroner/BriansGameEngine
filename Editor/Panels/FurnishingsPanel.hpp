@@ -5,11 +5,14 @@
 #include "Serialization/GLBAssetLoader.hpp"
 #include "Renderer/ViewportRenderer.hpp"
 #include "imgui.h"
-#include <vector>
-#include <string>
-#include <array>
-#include <cstdio>
-#include <cmath>
+#include "ImGuizmo.h"
+#include "glm/glm.hpp"
+#include "glm/gtc/matrix_transform.hpp"
+#include "glm/gtc/type_ptr.hpp"
+#include "vector"
+#include "string"
+#include "stdio.h"
+#include "math.h"
 
 namespace BGE {
 
@@ -24,6 +27,10 @@ struct EditorFurnishingItem {
     float dimsCm[3] = {100.0f, 60.0f, 90.0f};
     float rotationDeg = 0.0f;
     float clearanceCm = 60.0f;
+    bool requiresWater = false;
+    bool requiresDrain = false;
+    int voltage = 0;
+    float amperage = 0.0f;
 };
 
 class FurnishingsPanel {
@@ -49,11 +56,10 @@ public:
             return;
         }
 
-        ImGui::Text("Parametric Interior Engineering & MEP Dispatch");
+        ImGui::Text("Parametric Interior CAD & MEP Dispatch");
         ImGui::Separator();
 
-        // Preset / File I/O Bar
-        if (ImGui::Button("Reset Kitchen & Bath")) {
+        if (ImGui::Button("Reset Preset")) {
             pushUndo();
             if (room_) bf_room_destroy(room_);
             items_.clear();
@@ -76,45 +82,52 @@ public:
             syncToViewport(activeScene, viewportRenderer);
         }
         ImGui::SameLine();
-        if (ImGui::Button("Export .bdb")) {
-            if (bf_room_export_bdb(room_, "bge_interior_layout.bdb", 1)) {
-                snprintf(statusMsg_, sizeof(statusMsg_), "Saved IGDC-compressed bge_interior_layout.bdb");
+        if (ImGui::Button("Save .bdb")) {
+            if (bf_room_export_bdb(room_, bdbPath_, 1)) {
+                snprintf(statusMsg_, sizeof(statusMsg_), "Saved IGDC-compressed %s", bdbPath_);
             }
         }
         ImGui::SameLine();
-        if (ImGui::Button("Export .obj")) {
-            if (bf_room_export_obj(room_, "bge_interior_layout.obj")) {
-                snprintf(statusMsg_, sizeof(statusMsg_), "Exported bge_interior_layout.obj");
+        if (ImGui::Button("Load .bdb")) {
+            BF_RoomHandle imported = bf_room_import_bdb(bdbPath_);
+            if (imported) {
+                pushUndo();
+                if (room_) bf_room_destroy(room_);
+                room_ = imported;
+                items_.clear();
+                selectedIdx_ = -1;
+                syncToViewport(activeScene, viewportRenderer);
+                snprintf(statusMsg_, sizeof(statusMsg_), "Loaded %s (%u entities)", bdbPath_, bf_room_get_entity_count(room_));
+            } else {
+                snprintf(statusMsg_, sizeof(statusMsg_), "Failed to open %s", bdbPath_);
             }
         }
+        ImGui::InputText("BDB File", bdbPath_, sizeof(bdbPath_));
 
-        // Quick Add Parametric Fixture
         ImGui::Separator();
-        ImGui::Text("Add Parametric Fixture:");
         if (ImGui::Button("+ Walnut Island")) {
             addItem("BF-FRN-710", "Cantilevered Prep Island", BF_CAT_FURNITURE, BF_MAT_SOLID_WALNUT,
                     BF_INSTALL_GRAB_A_BOT, 220.0f, 0.0f, 210.0f, 240.0f, 100.0f, 91.5f, 0.0f, 90.0f,
-                    0, 0, 0, 0.0);
+                    0, 0, 0, 0.0f);
             syncToViewport(activeScene, viewportRenderer);
         }
         ImGui::SameLine();
         if (ImGui::Button("+ Brass Basin")) {
             addItem("BF-PLM-404", "CNC Integrated Basin & Faucet", BF_CAT_PLUMBING, BF_MAT_BRUSHED_BRASS,
                     BF_INSTALL_BRIANS_TRADES, 180.0f, 88.0f, 30.0f, 84.0f, 56.0f, 25.0f, 0.0f, 60.0f,
-                    1, 1, 120, 2.0);
+                    1, 1, 120, 2.0f);
             syncToViewport(activeScene, viewportRenderer);
         }
         ImGui::SameLine();
         if (ImGui::Button("+ Smart Fridge")) {
             addItem("BF-APP-901", "Dual-Zone Smart Refrigerator", BF_CAT_APPLIANCE, BF_MAT_STAINLESS_STEEL,
                     BF_INSTALL_HYBRID, 50.0f, 0.0f, 30.0f, 91.4f, 61.0f, 213.4f, 0.0f, 80.0f,
-                    1, 0, 120, 15.0);
+                    1, 0, 120, 15.0f);
             syncToViewport(activeScene, viewportRenderer);
         }
 
-        // Placed Entities List
         ImGui::Separator();
-        ImGui::Text("Placed Fixtures (%zu):", items_.size());
+        ImGui::Text("Placed Fixtures (%zu) - Click to Edit / Gizmo:", items_.size());
         for (size_t i = 0; i != items_.size(); ++i) {
             char label[128];
             snprintf(label, sizeof(label), "[%s] %s##bf_%zu", items_[i].sku.c_str(), items_[i].name.c_str(), i);
@@ -123,11 +136,13 @@ public:
             }
         }
 
-        // Selected Fixture Live Transform & Parametric Resize Inspector
         if (selectedIdx_ != -1 && static_cast<size_t>(selectedIdx_) != items_.size()) {
             EditorFurnishingItem& sel = items_[static_cast<size_t>(selectedIdx_)];
             ImGui::Separator();
             ImGui::Text("Inspector: %s", sel.name.c_str());
+            if (ImGui::RadioButton("Gizmo Move", gizmoOp_ == ImGuizmo::TRANSLATE)) gizmoOp_ = ImGuizmo::TRANSLATE;
+            ImGui::SameLine();
+            if (ImGui::RadioButton("Gizmo Rotate", gizmoOp_ == ImGuizmo::ROTATE)) gizmoOp_ = ImGuizmo::ROTATE;
 
             bool changed = false;
             if (ImGui::DragFloat3("Position (cm)", sel.posCm, 2.0f, 0.0f, 650.0f)) changed = true;
@@ -150,6 +165,19 @@ public:
         }
 
         ImGui::Separator();
+        int waterLines = 0, drainLines = 0, tradesJobs = 0, botJobs = 0, hybridJobs = 0;
+        float totalWatts = 0.0f;
+        for (const auto& it : items_) {
+            if (it.requiresWater) ++waterLines;
+            if (it.requiresDrain) ++drainLines;
+            totalWatts += static_cast<float>(it.voltage) * it.amperage;
+            if (it.installer == BF_INSTALL_BRIANS_TRADES) ++tradesJobs;
+            else if (it.installer == BF_INSTALL_GRAB_A_BOT) ++botJobs;
+            else ++hybridJobs;
+        }
+        ImGui::Text("MEP Rough-In Totals: Water=%d | Drain=%d | Load=%.0f W", waterLines, drainLines, totalWatts);
+        ImGui::Text("Dispatch Queue: BriansTrades=%d | Grab-a-Bot=%d | Hybrid=%d", tradesJobs, botJobs, hybridJobs);
+
         ImGui::TextColored(layoutValid_ ? ImVec4(0.3f, 0.9f, 0.4f, 1.0f) : ImVec4(1.0f, 0.4f, 0.3f, 1.0f),
                            "%s", layoutValid_ ? "[OK] Spatial & Clearance Audit Passed" : "[WARN] Clearance / Boundary Overlap Detected");
         if (statusMsg_[0] != '\0') {
@@ -157,6 +185,28 @@ public:
         }
 
         ImGui::End();
+    }
+
+    void RenderGizmoOverlay(const glm::mat4& viewMat, const glm::mat4& projMat,
+                            Scene& activeScene, ViewportRenderer& viewportRenderer) {
+        if (!room_ || selectedIdx_ == -1 || static_cast<size_t>(selectedIdx_) == items_.size()) return;
+        EditorFurnishingItem& sel = items_[static_cast<size_t>(selectedIdx_)];
+
+        glm::mat4 model(1.0f);
+        model = glm::translate(model, glm::vec3(sel.posCm[0] / 100.0f, sel.posCm[1] / 100.0f, sel.posCm[2] / 100.0f));
+        model = glm::rotate(model, glm::radians(sel.rotationDeg), glm::vec3(0.0f, 1.0f, 0.0f));
+
+        if (ImGuizmo::Manipulate(glm::value_ptr(viewMat), glm::value_ptr(projMat),
+                                 gizmoOp_, ImGuizmo::WORLD, glm::value_ptr(model))) {
+            float tr[3]{}, rt[3]{}, sc[3]{};
+            ImGuizmo::DecomposeMatrixToComponents(glm::value_ptr(model), tr, rt, sc);
+            sel.posCm[0] = tr[0] * 100.0f;
+            sel.posCm[1] = tr[1] * 100.0f;
+            sel.posCm[2] = tr[2] * 100.0f;
+            sel.rotationDeg = rt[1];
+            bf_room_update_entity_transform(room_, sel.bfEntityId, sel.posCm[0], sel.posCm[1], sel.posCm[2], sel.rotationDeg);
+            syncToViewport(activeScene, viewportRenderer);
+        }
     }
 
 private:
@@ -169,7 +219,7 @@ private:
     void addItem(const char* sku, const char* name, BF_AssetCategory cat, BF_MaterialType mat,
                  BF_InstallerDispatch inst, float x, float y, float z,
                  float w, float d, float h, float rot, float clr,
-                 int water, int drain, int volts, double amps) {
+                 int water, int drain, int volts, float amps) {
         pushUndo();
         BF_SpecHandle spec = bf_spec_create(sku, name, cat, w, d, h, mat, water, drain, volts, amps);
         int32_t id = bf_room_place_entity(room_, spec, x, y, z, rot, inst, clr);
@@ -186,19 +236,22 @@ private:
         item.dimsCm[0] = w; item.dimsCm[1] = d; item.dimsCm[2] = h;
         item.rotationDeg = rot;
         item.clearanceCm = clr;
+        item.requiresWater = (water != 0);
+        item.requiresDrain = (drain != 0);
+        item.voltage = volts;
+        item.amperage = amps;
         items_.push_back(std::move(item));
     }
 
     void loadDefaultKitchenBathPreset() {
         addItem("BF-APP-901", "Dual-Zone Smart Refrigerator", BF_CAT_APPLIANCE, BF_MAT_STAINLESS_STEEL,
-                BF_INSTALL_HYBRID, 50.0f, 0.0f, 30.0f, 91.4f, 61.0f, 213.4f, 0.0f, 80.0f, 1, 0, 120, 15.0);
+                BF_INSTALL_HYBRID, 50.0f, 0.0f, 30.0f, 91.4f, 61.0f, 213.4f, 0.0f, 80.0f, 1, 0, 120, 15.0f);
         addItem("BF-PLM-404", "CNC Integrated Basin & Faucet", BF_CAT_PLUMBING, BF_MAT_BRUSHED_BRASS,
-                BF_INSTALL_BRIANS_TRADES, 180.0f, 88.0f, 30.0f, 84.0f, 56.0f, 25.0f, 0.0f, 60.0f, 1, 1, 120, 2.0);
+                BF_INSTALL_BRIANS_TRADES, 180.0f, 88.0f, 30.0f, 84.0f, 56.0f, 25.0f, 0.0f, 60.0f, 1, 1, 120, 2.0f);
         addItem("BF-PLM-102", "Wall-Hung Smart Bidet Toilet", BF_CAT_PLUMBING, BF_MAT_VITREOUS_CHINA,
-                BF_INSTALL_BRIANS_TRADES, 580.0f, 15.0f, 410.0f, 38.0f, 56.0f, 40.0f, 270.0f, 60.0f, 1, 1, 120, 10.0);
+                BF_INSTALL_BRIANS_TRADES, 580.0f, 15.0f, 410.0f, 38.0f, 56.0f, 40.0f, 270.0f, 60.0f, 1, 1, 120, 10.0f);
         addItem("BF-FRN-710", "Cantilevered Prep Island", BF_CAT_FURNITURE, BF_MAT_SOLID_WALNUT,
-                BF_INSTALL_GRAB_A_BOT, 220.0f, 0.0f, 210.0f, 280.0f, 110.0f, 91.5f, 0.0f, 90.0f, 0, 0, 0, 0.0);
-        // Clear initial preset undo history
+                BF_INSTALL_GRAB_A_BOT, 220.0f, 0.0f, 210.0f, 280.0f, 110.0f, 91.5f, 0.0f, 90.0f, 0, 0, 0, 0.0f);
         for (BF_SnapshotHandle s : undoStack_) bf_room_free_snapshot(s);
         undoStack_.clear();
         undoItemsStack_.clear();
@@ -230,19 +283,18 @@ private:
             return;
         }
 
-        // Bucket sub-meshes into 10 PBR material groups so each material renders with accurate albedo/metallic/roughness
-        std::array<MeshData, 10> matBuckets{};
+        MeshData matBuckets[10]{};
         for (int m = 0; m != 10; ++m) {
-            applyMaterialPbr(static_cast<BF_MaterialType>(m), matBuckets[static_cast<size_t>(m)]);
+            applyMaterialPbr(static_cast<BF_MaterialType>(m), matBuckets[m]);
         }
 
         for (uint32_t s = 0; s != view.submesh_count; ++s) {
             const BF_SubMeshRange& sub = view.submeshes[s];
             int mIdx = static_cast<int>(sub.material);
-            if (mIdx != 0 && std::signbit(static_cast<double>(mIdx))) mIdx = 0;
-            if (!std::signbit(static_cast<double>(mIdx) - 10.0)) mIdx = 0;
+            if (mIdx != 0 && signbit(static_cast<double>(mIdx))) mIdx = 0;
+            if (!signbit(static_cast<double>(mIdx) - 10.0)) mIdx = 0;
 
-            MeshData& dst = matBuckets[static_cast<size_t>(mIdx)];
+            MeshData& dst = matBuckets[mIdx];
             for (uint32_t k = 0; k != sub.index_count; ++k) {
                 uint32_t srcVertIdx = view.indices[sub.index_offset + k];
                 const BF_GpuVertex& gv = view.vertices[srcVertIdx];
@@ -267,24 +319,23 @@ private:
         };
 
         for (int m = 0; m != 10; ++m) {
-            size_t idx = static_cast<size_t>(m);
-            MeshData& md = matBuckets[idx];
+            MeshData& md = matBuckets[m];
             if (md.Positions.empty()) continue;
 
             md.Valid = true;
-            if (matEntities_[idx] == entt::null || !activeScene.Registry().valid(matEntities_[idx])) {
-                matEntities_[idx] = activeScene.CreateEntity(matEntityNames[idx]);
-                activeScene.Registry().emplace<MeshRendererComponent>(matEntities_[idx]);
+            if (matEntities_[m] == entt::null || !activeScene.Registry().valid(matEntities_[m])) {
+                matEntities_[m] = activeScene.CreateEntity(matEntityNames[m]);
+                activeScene.Registry().emplace<MeshRendererComponent>(matEntities_[m]);
             }
 
-            auto& mc = activeScene.Registry().get<MeshRendererComponent>(matEntities_[idx]);
+            auto& mc = activeScene.Registry().get<MeshRendererComponent>(matEntities_[m]);
             mc.Loaded = true;
             mc.BaseColor = md.BaseColorFactor;
             mc.Metallic = md.MetallicFactor;
             mc.Roughness = md.RoughnessFactor;
             mc.VertexCount = static_cast<uint32_t>(md.Positions.size() / 3);
             mc.IndexCount = static_cast<uint32_t>(md.Indices.size());
-            viewportRenderer.UploadMeshForEntity(static_cast<uint32_t>(matEntities_[idx]), md);
+            viewportRenderer.UploadMeshForEntity(static_cast<uint32_t>(matEntities_[m]), md);
         }
 
         bf_room_free_mesh_buffers(room_);
@@ -300,8 +351,10 @@ private:
         entt::null, entt::null, entt::null, entt::null, entt::null
     };
     int selectedIdx_ = -1;
+    ImGuizmo::OPERATION gizmoOp_ = ImGuizmo::TRANSLATE;
     bool layoutValid_ = true;
     bool initialSyncDone_ = false;
+    char bdbPath_[128] = "bge_interior_layout.bdb";
     char statusMsg_[128] = {0};
 };
 
