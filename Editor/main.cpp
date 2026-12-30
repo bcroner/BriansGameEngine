@@ -1,3 +1,4 @@
+#include <unordered_map>
 #include "../Engine/Cinema/SpatialAudioBridge.hpp"
 #include "Panels/GenerativeGamingPanel.hpp"
 #include "Engine/AI/GenerativeGamingBridge.hpp"
@@ -311,6 +312,26 @@ int main() {
                         ImGui::ColorEdit4("Base Color", &mc.BaseColor.r);
                         ImGui::SliderFloat("Metallic", &mc.Metallic, 0.0f, 1.0f);
                         ImGui::SliderFloat("Roughness", &mc.Roughness, 0.05f, 1.0f);
+
+                        if (mc.AssetPath.ends_with(".bdb")) {
+                            static std::unordered_map<std::string, brians_engine::ddg::CrystalInspectorMetrics> s_CrystalCache;
+                            auto& cm = s_CrystalCache[mc.AssetPath];
+                            if (!cm.valid && fs::exists(mc.AssetPath)) {
+                                cm = brians_engine::ddg::AnalyzeBdbCrystallography(mc.AssetPath);
+                            }
+                            if (cm.valid && ImGui::CollapsingHeader("Crystallography & DEC Readout", ImGuiTreeNodeFlags_DefaultOpen)) {
+                                ImGui::TextColored(ImVec4(0.40f, 0.90f, 1.00f, 1.0f), "Species: %s", cm.formula.c_str());
+                                ImGui::TextWrapped("Lattice: %s", cm.topology.c_str());
+                                ImGui::Separator();
+                                ImGui::Text("Topology: %u Verts | %u Faces | %u Cotan Edges", cm.vertex_count, cm.face_count, cm.cotan_edge_count);
+                                ImGui::Text("Bond/Edge Length (min / mean / max): %.3f / %.3f / %.3f A", cm.min_edge_len, cm.mean_edge_len, cm.max_edge_len);
+                                ImGui::Text("Mean Facet Angle: %.2f deg", cm.mean_angle_deg);
+                                ImGui::Text("DEC Mean Curvature (H_avg): %.4f", cm.avg_mean_curvature);
+                                ImGui::Text("WoS Inscribed Radius: %.4f | Ray Diff: %.4f", cm.wos_center_radius, cm.ray_diff_spread);
+                                ImGui::Separator();
+                                ImGui::TextDisabled("CPK Legend: Zn=Slate | Cd=Gold | Hg=Silver | Cl=Green | I=Violet");
+                            }
+                        }
                     }
                 } else if (ImGui::Button("+ Add PBR MeshRenderer")) {
                     reg.emplace<BGE::MeshRendererComponent>(selectedEntity);

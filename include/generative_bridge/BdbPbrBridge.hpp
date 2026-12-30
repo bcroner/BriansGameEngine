@@ -148,3 +148,90 @@ inline BGE::MeshData LoadBdbAsPbrMesh(const std::string& bdb_path) {
 }
 
 } // namespace brians_engine::ddg
+
+namespace brians_engine::ddg {
+
+struct CrystalInspectorMetrics {
+    bool valid = false;
+    std::string formula = "Unknown BDB1";
+    std::string topology = "General DDG Manifold";
+    uint32_t vertex_count = 0;
+    uint32_t face_count = 0;
+    uint32_t cotan_edge_count = 0;
+    float min_edge_len = 0.0f;
+    float mean_edge_len = 0.0f;
+    float max_edge_len = 0.0f;
+    float mean_angle_deg = 0.0f;
+    float avg_mean_curvature = 0.0f;
+    float wos_center_radius = 0.0f;
+    float ray_diff_spread = 0.0f;
+};
+
+inline CrystalInspectorMetrics AnalyzeBdbCrystallography(const std::string& bdb_path) {
+    CrystalInspectorMetrics m{};
+    try {
+        LoadedDdgMesh ddg = DdgSceneRuntime::load_from_file(bdb_path);
+        if (ddg.vertices.empty() || ddg.faces.empty()) return m;
+
+        std::string lower = bdb_path;
+        for (char& c : lower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        if (lower.find("zncl2") != std::string::npos) {
+            m.formula = "ZnCl2 (Zinc Chloride)";
+            m.topology = "3D Corner-Sharing Tetrahedral Network (CN = 4)";
+        } else if (lower.find("cdi2") != std::string::npos) {
+            m.formula = "CdI2 (Cadmium Iodide)";
+            m.topology = "2D Layered Octahedral van der Waals Sheets (CN = 6)";
+        } else if (lower.find("hgcl2") != std::string::npos) {
+            m.formula = "HgCl2 (Mercury(II) Chloride)";
+            m.topology = "Linear Discrete Molecular Solid (CN = 2, ~180 deg)";
+        }
+
+        m.vertex_count = static_cast<uint32_t>(ddg.vertices.size());
+        m.face_count = static_cast<uint32_t>(ddg.faces.size());
+        m.cotan_edge_count = static_cast<uint32_t>(ddg.cotan_edges.size());
+
+        float min_e = 1e9f, max_e = 0.0f;
+        double sum_e = 0.0, sum_ang = 0.0;
+        size_t e_samples = 0, ang_samples = 0;
+
+        for (const auto& f : ddg.faces) {
+            if (f[0] >= m.vertex_count || f[1] >= m.vertex_count || f[2] >= m.vertex_count) continue;
+            const Vec3f p[3] = {ddg.vertices[f[0]], ddg.vertices[f[1]], ddg.vertices[f[2]]};
+            for (int k = 0; k < 3; ++k) {
+                Vec3f a = p[(k + 1) % 3] - p[k];
+                Vec3f b = p[(k + 2) % 3] - p[k];
+                float la = length(a), lb = length(b);
+                if (la > 1e-6f) {
+                    min_e = std::min(min_e, la);
+                    max_e = std::max(max_e, la);
+                    sum_e += la;
+                    e_samples++;
+                }
+                if (la > 1e-6f && lb > 1e-6f) {
+                    float cos_t = std::clamp(dot(a, b) / (la * lb), -1.0f, 1.0f);
+                    sum_ang += std::acos(cos_t) * (180.0 / 3.14159265358979323846);
+                    ang_samples++;
+                }
+            }
+        }
+
+        m.min_edge_len = (e_samples > 0) ? min_e : 0.0f;
+        m.max_edge_len = max_e;
+        m.mean_edge_len = (e_samples > 0) ? static_cast<float>(sum_e / e_samples) : 0.0f;
+        m.mean_angle_deg = (ang_samples > 0) ? static_cast<float>(sum_ang / ang_samples) : 0.0f;
+
+        double sum_h = 0.0;
+        for (float h : ddg.mean_curvature) sum_h += h;
+        m.avg_mean_curvature = ddg.mean_curvature.empty() ? 0.0f : static_cast<float>(sum_h / ddg.mean_curvature.size());
+
+        Vec3f center = (ddg.bbox_min + ddg.bbox_max) * 0.5f;
+        m.wos_center_radius = DdgSceneRuntime::walk_on_spheres_radius(ddg, center);
+        m.ray_diff_spread = DdgSceneRuntime::evaluate_ray_differential(ddg, 0, 0.01f, 2.5f);
+        m.valid = true;
+    } catch (...) {
+        m.valid = false;
+    }
+    return m;
+}
+
+} // namespace brians_engine::ddg
