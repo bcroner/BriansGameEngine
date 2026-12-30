@@ -180,6 +180,30 @@ int main() {
                     BGE::SceneSerializer s(activeScene);
                     if (s.DeserializeFromJSON("scene.bge.json")) consoleLogs.push_back("[Serializer] Loaded scene.bge.json");
                 }
+                if (ImGui::MenuItem("Load Group 12 Crystals (ZnCl2, CdI2, HgCl2)")) {
+                    struct CrystalSpec { const char* name; const char* path; float x; glm::vec4 col; };
+                    CrystalSpec specs[3] = {
+                        {"ZnCl2_Network", "Sandbox/Crystals/zncl2_network.bdb", -3.2f, {0.30f, 0.85f, 1.00f, 1.0f}},
+                        {"CdI2_Layers",   "Sandbox/Crystals/cdi2_layers.bdb",    0.0f, {1.00f, 0.78f, 0.25f, 1.0f}},
+                        {"HgCl2_Crystal", "Sandbox/Crystals/hgcl2_crystal.bdb",  3.2f, {0.95f, 0.35f, 0.55f, 1.0f}}
+                    };
+                    for (const auto& sp : specs) {
+                        if (fs::exists(sp.path)) {
+                            auto ce = activeScene.CreateEntity(sp.name);
+                            activeScene.Registry().get<BGE::TransformComponent>(ce).Position = {sp.x, 2.2f, 0.0f};
+                            auto& cmc = activeScene.Registry().emplace<BGE::MeshRendererComponent>(ce);
+                            cmc.AssetPath = sp.path;
+                            auto cmesh = brians_engine::ddg::LoadBdbAsPbrMesh(sp.path);
+                            if (cmesh.Valid) {
+                                cmc.Loaded = true; cmc.BaseColor = sp.col;
+                                cmc.Metallic = cmesh.MetallicFactor; cmc.Roughness = cmesh.RoughnessFactor;
+                                viewportRenderer.UploadMeshForEntity(static_cast<uint32_t>(ce), cmesh);
+                            }
+                            selectedEntity = ce;
+                        }
+                    }
+                    consoleLogs.push_back("[Crystals] Spawned ZnCl2, CdI2, and HgCl2 crystal manifolds!");
+                }
                 if (ImGui::MenuItem("Load Arena Wave Shooter Template")) {
                     BGE::SceneSerializer s(activeScene);
                     if (s.DeserializeFromJSON("Sandbox/ArenaWaveShooter/arena_wave_shooter.bge.json")) {
@@ -475,6 +499,9 @@ int main() {
                         std::string fullPath = entry.path().string();
                         if (ext == ".glb" || ext == ".gltf" || ext == ".bdb") {
                             auto e = activeScene.CreateEntity(entry.path().stem().string());
+                            if (ext == ".bdb") {
+                                activeScene.Registry().get<BGE::TransformComponent>(e).Position = {0.0f, 2.2f, 0.0f};
+                            }
                             auto& mc = activeScene.Registry().emplace<BGE::MeshRendererComponent>(e);
                             mc.AssetPath = fullPath;
                             auto mesh = (ext == ".bdb") ? brians_engine::ddg::LoadBdbAsPbrMesh(fullPath) : BGE::GLBAssetLoader::LoadGLTFOrGLB(fullPath);
