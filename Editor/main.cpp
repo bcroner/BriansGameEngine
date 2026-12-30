@@ -199,6 +199,11 @@ int main() {
                                 cmc.Metallic = cmesh.MetallicFactor; cmc.Roughness = cmesh.RoughnessFactor;
                                 viewportRenderer.UploadMeshForEntity(static_cast<uint32_t>(ce), cmesh);
                             }
+                            if (fs::exists("Sandbox/Crystals/crystal_lattice_vibration.lua")) {
+                                auto& csc = activeScene.Registry().emplace<BGE::ScriptComponent>(ce);
+                                csc.ScriptPath = "Sandbox/Crystals/crystal_lattice_vibration.lua";
+                                csc.Active = true;
+                            }
                             selectedEntity = ce;
                         }
                     }
@@ -501,6 +506,11 @@ int main() {
                             auto e = activeScene.CreateEntity(entry.path().stem().string());
                             if (ext == ".bdb") {
                                 activeScene.Registry().get<BGE::TransformComponent>(e).Position = {0.0f, 2.2f, 0.0f};
+                                if (fs::exists("Sandbox/Crystals/crystal_lattice_vibration.lua")) {
+                                    auto& csc = activeScene.Registry().emplace<BGE::ScriptComponent>(e);
+                                    csc.ScriptPath = "Sandbox/Crystals/crystal_lattice_vibration.lua";
+                                    csc.Active = true;
+                                }
                             }
                             auto& mc = activeScene.Registry().emplace<BGE::MeshRendererComponent>(e);
                             mc.AssetPath = fullPath;
