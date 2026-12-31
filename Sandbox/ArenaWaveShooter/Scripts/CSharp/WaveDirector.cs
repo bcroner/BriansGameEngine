@@ -11,6 +11,7 @@ namespace ArenaWaveShooter
 
         private float _spawnTimer = 1.5f;
         private int _remainingToSpawn = 4;
+        private const float MinPlayerDistance = 6.0f;
         private float _arenaRadius = 14.0f;
         private Random _rng = new Random();
 
@@ -42,12 +43,17 @@ namespace ArenaWaveShooter
 
         private void SpawnSeekerDrone()
         {
-            double angle = _rng.NextDouble() * Math.PI * 2.0;
-            Vector3 spawnPos = new Vector3(
-                (float)Math.Cos(angle) * _arenaRadius,
-                1.2f,
-                (float)Math.Sin(angle) * _arenaRadius
-            );
+            // Never appear on top of the player: try again until there is time to react.
+            uint player = Engine.FindEntityByTag("Player");
+            Vector3 spawnPos;
+            int tries = 0;
+            do
+            {
+                double angle = _rng.NextDouble() * Math.PI * 2.0;
+                spawnPos = new Vector3((float)Math.Cos(angle) * _arenaRadius, 1.2f, (float)Math.Sin(angle) * _arenaRadius);
+            }
+            while (player != Engine.NullEntity && Vector3.Distance(spawnPos, Engine.GetPosition(player)) < MinPlayerDistance && ++tries < 32);
+
             Engine.InstantiatePrefab(
                 "Sandbox/ArenaWaveShooter/Prefabs/DroneEnemy.prefab.json",
                 spawnPos

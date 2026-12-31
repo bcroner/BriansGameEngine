@@ -357,15 +357,19 @@ static void SpawnPlasmaBolt(const glm::vec3& origin, const glm::vec3& dir) {
 }
 
 static void SpawnSeekerDrone(int wave) {
-    float angle = static_cast<float>(std::rand() % 628) * 0.01f;
-    float r = 16.0f;
     WebEntity drone;
     drone.name = "SeekerDrone";
     drone.tag = "Enemy";
     drone.meshKey = g_Meshes.count("/Sandbox/GeneratedAssets/cyber_interceptor.bdb")
                         ? "/Sandbox/GeneratedAssets/cyber_interceptor.bdb"
                         : "Primitives/Sphere";
-    drone.position = glm::vec3(std::cos(angle) * r, 1.2f, std::sin(angle) * r);
+    // Never appear on top of the player: try again until there is time to react.
+    const auto player = std::find_if(g_Entities.begin(), g_Entities.end(), [](const WebEntity& e) { return e.alive && e.tag == "Player"; });
+    for (int tries = 0; tries < 32; ++tries) {
+        const float angle = static_cast<float>(std::rand() % 628) * 0.01f;
+        drone.position = glm::vec3(std::cos(angle) * 16.0f, 1.2f, std::sin(angle) * 16.0f);
+        if (player == g_Entities.end() || glm::length(drone.position - player->position) >= 6.0f) break;
+    }
     drone.scale = glm::vec3(1.15f);
     drone.albedo = glm::vec3(0.95f, 0.22f, 0.28f);
     drone.emissive = glm::vec3(0.45f, 0.05f, 0.08f);
