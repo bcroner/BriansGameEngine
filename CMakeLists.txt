@@ -222,7 +222,7 @@ if(BGE_BUILD_FURNISHINGS)
         FetchContent_Declare(
             brians_furnishings_ext
             GIT_REPOSITORY "${_BF_REPO}"
-            GIT_TAG main
+            GIT_TAG furniture-studio
             GIT_SUBMODULES ""  # the repository records a submodule it never configured
         )
         FetchContent_MakeAvailable(brians_furnishings_ext)
