@@ -42,7 +42,10 @@ public:
                 let H: vec3 = ddg_mean_curvature(v, he);
                 let K: f32 = ddg_gaussian_curvature(v);
                 let albedo: vec4 = bdb_decode_texel(bdb_mesh, v.uv);
-                return vec4(albedo.xyz * K + H, 1.0);
+                // H and K are true pointwise curvatures (BWGFGraphics 0.6); squash them for display.
+                let k = 0.5 + 0.5 * 0.15 * K / (1.0 + abs(0.15 * K));
+                let ridge = saturate(0.2 * dot(H, v.normal) - 0.1);
+                return vec4(albedo.xyz * (0.45 + 0.75 * k) + ridge * vec3(0.30, 0.16, 0.05), 1.0);
             }
         )";
         bwgf::compiler::Compiler compiler;
