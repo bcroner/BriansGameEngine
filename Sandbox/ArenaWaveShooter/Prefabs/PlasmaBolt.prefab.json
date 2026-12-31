@@ -41,7 +41,9 @@
       0.15,
       0.35
     ],
-    "isSensor": true
+    "isSensor": true,
+    "gravityFactor": 0.0,
+    "lockRotation": true
   },
   "luaScript": "Sandbox/ArenaWaveShooter/Scripts/Lua/plasma_bolt.lua"
 }

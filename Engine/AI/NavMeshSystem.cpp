@@ -26,18 +26,23 @@ void NavMeshSystem::BakeObstacles(Scene& scene) {
     std::fill(m_Blocked.begin(), m_Blocked.end(), 0);
     float half = m_Size * 0.5f;
     float cell = m_Size / static_cast<float>(m_Res);
-    std::lock_guard<std::mutex> lock(scene.Mutex());
+    std::lock_guard lock(scene.Mutex());
     auto view = scene.Registry().view<TransformComponent, RigidBodyComponent>();
     for (auto e : view) {
         const auto& tc = view.get<TransformComponent>(e);
         const auto& rb = view.get<RigidBodyComponent>(e);
-        if (rb.Type != RigidBodyComponent::BodyType::Static || tc.Position.y < -0.2f) continue;
+        if (rb.Type != RigidBodyComponent::BodyType::Static || rb.IsSensor) continue;
+        // World-space footprint of the (possibly rotated) box. Floors end at or below ankle height.
+        const glm::mat3 rot(tc.GetRotationMatrix());
+        glm::vec3 ext(0.0f);
+        for (int r = 0; r < 3; ++r) for (int c = 0; c < 3; ++c) ext[r] += std::abs(rot[c][r]) * rb.BoxHalfExtents[c];
+        if (tc.Position.y + ext.y < 0.3f || tc.Position.y - ext.y > 2.0f) continue;
         for (int z = 0; z < m_Res; ++z) {
             for (int x = 0; x < m_Res; ++x) {
                 float wx = -half + (x + 0.5f) * cell;
                 float wz = -half + (z + 0.5f) * cell;
-                if (std::abs(wx - tc.Position.x) <= rb.BoxHalfExtents.x + 0.4f &&
-                    std::abs(wz - tc.Position.z) <= rb.BoxHalfExtents.z + 0.4f) {
+                if (std::abs(wx - tc.Position.x) <= ext.x + 0.4f &&
+                    std::abs(wz - tc.Position.z) <= ext.z + 0.4f) {
                     m_Blocked[z * m_Res + x] = 1;
                 }
             }
@@ -83,7 +88,7 @@ std::vector<glm::vec3> NavMeshSystem::FindPath(const glm::vec3& start, const glm
     }
 
     std::vector<glm::vec3> path;
-    if (parent[gIdx] == -1 && sIdx != gIdx) { path.push_back(goal); return path; }
+    if (parent[gIdx] == -1 && sIdx != gIdx) return path; // unreachable
     for (int at = gIdx; at != -1 && at != sIdx; at = parent[at]) {
         int px = at % m_Res, pz = at / m_Res;
         path.push_back({-half + (px + 0.5f) * cell, goal.y, -half + (pz + 0.5f) * cell});
@@ -95,7 +100,7 @@ std::vector<glm::vec3> NavMeshSystem::FindPath(const glm::vec3& start, const glm
 void NavMeshSystem::UpdateAgents(Scene& scene, float dt) {
     if (dt <= 0.0f) return;
     static const glm::vec3 waypoints[4] = {{4.5f, 0.5f, 4.5f}, {-4.5f, 0.5f, 4.5f}, {-4.5f, 0.5f, -4.5f}, {4.5f, 0.5f, -4.5f}};
-    std::lock_guard<std::mutex> lock(scene.Mutex());
+    std::lock_guard lock(scene.Mutex());
     auto view = scene.Registry().view<TransformComponent, NavAgentComponent>();
 
     std::vector<AgentPos> positions;
@@ -112,10 +117,13 @@ void NavMeshSystem::UpdateAgents(Scene& scene, float dt) {
                 nav.WaypointIndex = (nav.WaypointIndex + 1) % 4;
         }
         auto path = FindPath(tc.Position, nav.Target);
-        glm::vec3 nextPt = path.empty() ? nav.Target : path.front();
+        const bool sameCell = path.empty() && glm::length(glm::vec2(nav.Target.x - tc.Position.x, nav.Target.z - tc.Position.z)) < 2.0f * m_Size / m_Res;
+        // No route: stay put (crowd separation still applies) instead of walking through walls.
+        glm::vec3 nextPt = !path.empty() ? path.front() : sameCell ? nav.Target : tc.Position;
+        if (path.size() == 1) nextPt = nav.Target;
         glm::vec3 dir = nextPt - tc.Position; dir.y = 0.0f;
         float distToGoal = glm::length(glm::vec2(nav.Target.x - tc.Position.x, nav.Target.z - tc.Position.z));
-        if (glm::length(dir) > 0.05f) dir = glm::normalize(dir);
+        dir = glm::length(dir) > 0.05f ? glm::normalize(dir) : glm::vec3(0.0f);
 
         glm::vec3 sep(0.0f);
         for (const auto& other : positions) {
@@ -137,13 +145,8 @@ void NavMeshSystem::UpdateAgents(Scene& scene, float dt) {
             bool isMoving = planarSpeed > 0.15f;
             const char* desiredClip = isMoving ? "Walk" : "Idle";
             if (an.ActiveClip != desiredClip) {
-                an.PreviousClipIndex = an.ClipIndex;
-                an.PreviousTime = an.CurrentTime;
-                an.ActiveClip = desiredClip;
-                an.ClipIndex = isMoving ? 0 : 1;
-                an.CurrentTime = 0.0f;
+                an.ActiveClip = desiredClip; // the renderer resolves the clip and cross-fades to it
                 an.BlendDuration = 0.25f;
-                an.BlendElapsed = 0.0f;
                 an.Playing = true;
             }
             an.PlaybackSpeed = isMoving ? std::clamp(planarSpeed / 2.5f, 0.5f, 2.2f) : 1.0f;

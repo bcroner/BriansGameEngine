@@ -1,21 +1,15 @@
 #pragma once
 
+#include "../Net/LocalHttp.hpp"
+#include "../Platform/GL.hpp"
+
 #include <atomic>
 #include <chrono>
 #include <cstring>
 #include <mutex>
-#include <netdb.h>
 #include <string>
-#include <sys/socket.h>
 #include <thread>
-#include <unistd.h>
 #include <vector>
-
-#if defined(__APPLE__)
-#include <OpenGL/gl3.h>
-#else
-#include <GL/gl.h>
-#endif
 
 namespace bge::cinema {
 
@@ -45,7 +39,7 @@ public:
 
     // Call once per frame on the OpenGL render thread right before glfwSwapBuffers
     void CaptureFromActiveFramebuffer(int width, int height) {
-        if (!enabled_.load() || !running_.load()) return;
+        if (!enabled_.load() || !running_.load() || !server_up_.load()) return;
         if (width <= 0 || height <= 0) return;
 
         auto now = std::chrono::steady_clock::now();
@@ -70,6 +64,7 @@ public:
 private:
     void SendLoop() {
         while (running_.load()) {
+            if (enabled_.load()) CheckServer();
             std::vector<unsigned char> frame_copy;
             int w = 0;
             int h = 0;
@@ -92,52 +87,25 @@ private:
                     unsigned char* dst_row = flipped.data() + static_cast<size_t>(y) * row_bytes;
                     std::memcpy(dst_row, src_row, row_bytes);
                 }
-                PostFrame("/stream/frame", flipped, w, h);
+                if (!PostFrame("/stream/frame", flipped, w, h)) server_up_.store(false);
             }
 
             std::this_thread::sleep_for(std::chrono::milliseconds(15));
         }
     }
 
-    void PostFrame(const std::string& path, const std::vector<unsigned char>& rgb, int w, int h) const {
-        struct addrinfo hints {};
-        hints.ai_family = AF_UNSPEC;
-        hints.ai_socktype = SOCK_STREAM;
+    bool PostFrame(const std::string& path, const std::vector<unsigned char>& rgb, int w, int h) const {
+        const std::string body(reinterpret_cast<const char*>(rgb.data()), rgb.size());
+        return BGE::Net::Post(host_, port_, path, body, "application/octet-stream", 1000,
+                              {{"X-Frame-Width", std::to_string(w)}, {"X-Frame-Height", std::to_string(h)}}).Ok();
+    }
 
-        struct addrinfo* res = nullptr;
-        std::string port_str = std::to_string(port_);
-        if (getaddrinfo(host_.c_str(), port_str.c_str(), &hints, &res) != 0 || !res) {
-            return;
-        }
-
-        int sock = -1;
-        for (struct addrinfo* p = res; p != nullptr; p = p->ai_next) {
-            sock = socket(p->ai_family, p->ai_socktype, p->ai_protocol);
-            if (sock < 0) continue;
-            if (connect(sock, p->ai_addr, p->ai_addrlen) == 0) break;
-            close(sock);
-            sock = -1;
-        }
-        freeaddrinfo(res);
-        if (sock < 0) return;
-
-        std::string header =
-            "POST " + path + " HTTP/1.1\r\n"
-            "Host: " + host_ + ":" + port_str + "\r\n"
-            "Content-Type: application/octet-stream\r\n"
-            "X-Frame-Width: " + std::to_string(w) + "\r\n"
-            "X-Frame-Height: " + std::to_string(h) + "\r\n"
-            "Content-Length: " + std::to_string(rgb.size()) + "\r\n"
-            "Connection: close\r\n\r\n";
-
-        send(sock, header.data(), header.size(), 0);
-        size_t sent_total = 0;
-        while (sent_total < rgb.size()) {
-            ssize_t n = send(sock, rgb.data() + sent_total, rgb.size() - sent_total, 0);
-            if (n <= 0) break;
-            sent_total += static_cast<size_t>(n);
-        }
-        close(sock);
+    // Reading the framebuffer stalls the GPU, so only do it while GenerativeCinema is listening.
+    void CheckServer() {
+        const auto now = std::chrono::steady_clock::now();
+        if (server_up_.load() || now - last_probe_ < std::chrono::seconds(2)) return;
+        last_probe_ = now;
+        server_up_.store(BGE::Net::Get(host_, port_, "/health", 300).Ok());
     }
 
     std::string host_;
@@ -146,6 +114,8 @@ private:
 
     std::atomic<bool> running_{false};
     std::atomic<bool> enabled_{true};
+    std::atomic<bool> server_up_{false};
+    std::chrono::steady_clock::time_point last_probe_{};
     std::thread worker_;
     std::chrono::steady_clock::time_point last_capture_{};
 

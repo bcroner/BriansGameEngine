@@ -1,14 +1,16 @@
 #pragma once
 
+#include "../Net/LocalHttp.hpp"
+#include <nlohmann/json.hpp>
+#include <chrono>
+#include <cstdint>
+
 #include <string>
 #include <queue>
 #include <mutex>
 #include <thread>
 #include <atomic>
 #include <condition_variable>
-#include <cstdlib>
-#include <cstdio>
-#include <sstream>
 
 namespace BriansEngine::AI {
 
@@ -38,10 +40,13 @@ public:
         return instance;
     }
 
-    void Start(const std::string& bridgeUrl = "http://127.0.0") {
+    // Events go to GenerativeGaming (POST :8081/gaming/event). It forwards the phone gamepad to
+    // GenerativeCinema, which is where controller input is read from (GET :8080/gcc/input).
+    void Start(const std::string& host = "127.0.0.1", int gamingPort = 8081, int cinemaPort = 8080) {
         if (m_running.exchange(true)) return;
-        m_endpoint = bridgeUrl;
-        m_inputEndpoint = "http://127.0.0";
+        m_host = host;
+        m_gamingPort = gamingPort;
+        m_cinemaPort = cinemaPort;
         m_worker = std::thread(&GenerativeGamingBridge::WorkerLoop, this);
         m_inputPoller = std::thread(&GenerativeGamingBridge::InputPollLoop, this);
     }
@@ -56,6 +61,7 @@ public:
     void EmitEvent(const GameplayNarrativeEvent& ev) {
         {
             std::lock_guard<std::mutex> lock(m_queueMutex);
+            if (m_eventQueue.size() >= 256) m_eventQueue.pop(); // nobody listening; keep the newest
             m_eventQueue.push(ev);
         }
         m_cv.notify_one();
@@ -77,43 +83,10 @@ private:
     GenerativeGamingBridge() = default;
     ~GenerativeGamingBridge() { Stop(); }
 
-    static float ParseJsonFloat(const std::string& json, const char* key, float defVal) {
-        std::string needle = std::string("\"") + key + "\":";
-        size_t pos = json.find(needle);
-        if (pos == std::string::npos) return defVal;
-        pos += needle.size();
-        while (pos < json.size() && (json[pos] == ' ' || json[pos] == '\t')) ++pos;
-        return static_cast<float>(std::atof(json.c_str() + pos));
-    }
-
-    static bool ParseJsonBool(const std::string& json, const char* key, bool defVal) {
-        std::string needle = std::string("\"") + key + "\":";
-        size_t pos = json.find(needle);
-        if (pos == std::string::npos) return defVal;
-        pos += needle.size();
-        while (pos < json.size() && (json[pos] == ' ' || json[pos] == '\t')) ++pos;
-        if (json.compare(pos, 4, "true") == 0) return true;
-        if (json.compare(pos, 5, "false") == 0) return false;
-        return defVal;
-    }
-
-    std::string SerializeJson(const GameplayNarrativeEvent& ev) const {
-        std::ostringstream oss;
-        oss << "{"
-            << "\"event_type\":\"" << ev.eventType << "\","
-            << "\"actor_role\":\"" << ev.actorRole << "\","
-            << "\"target_role\":\"" << ev.targetRole << "\","
-            << "\"magnitude\":" << ev.magnitude << ","
-            << "\"world_axiom_id\":\"" << ev.worldAxiomId << "\""
-            << "}";
-        return oss.str();
-    }
-
-    void PostHttpJson(const std::string& jsonPayload) const {
-        std::string cmd = "curl -s --max-time 1 -X POST \"" + m_endpoint + "\" "
-                          "-H \"Content-Type: application/json\" "
-                          "-d '" + jsonPayload + "' > /dev/null 2>&1";
-        std::system(cmd.c_str());
+    static std::string SerializeJson(const GameplayNarrativeEvent& ev) {
+        return nlohmann::json{{"event_type", ev.eventType}, {"actor_role", ev.actorRole}, {"target_role", ev.targetRole},
+                              {"magnitude", ev.magnitude}, {"world_axiom_id", ev.worldAxiomId}}
+            .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
     }
 
     void WorkerLoop() {
@@ -126,39 +99,41 @@ private:
                 nextEvent = std::move(m_eventQueue.front());
                 m_eventQueue.pop();
             }
-            PostHttpJson(SerializeJson(nextEvent));
+            BGE::Net::Post(m_host, m_gamingPort, "/gaming/event", SerializeJson(nextEvent), "application/json", 1000);
         }
     }
 
     void InputPollLoop() {
         while (m_running) {
-            std::string cmd = "curl -s --max-time 1 \"" + m_inputEndpoint + "\"";
-            FILE* pipe = popen(cmd.c_str(), "r");
-            if (pipe) {
-                char buf[512];
-                std::string body;
-                while (fgets(buf, sizeof(buf), pipe) != nullptr) body += buf;
-                int rc = pclose(pipe);
-                if (rc == 0 && !body.empty() && body[0] == '{') {
-                    std::lock_guard<std::mutex> lock(m_inputMutex);
-                    m_remoteInput.moveX = ParseJsonFloat(body, "move_x", 0.0f);
-                    m_remoteInput.moveZ = ParseJsonFloat(body, "move_y", 0.0f);
-                    m_remoteInput.aimX = ParseJsonFloat(body, "aim_x", 0.0f);
-                    m_remoteInput.aimZ = ParseJsonFloat(body, "aim_y", 0.0f);
-                    m_remoteInput.firePressed = ParseJsonBool(body, "fire", false);
-                    m_remoteInput.dashPressed = ParseJsonBool(body, "dash", false);
-                    if (ParseJsonBool(body, "strike", false) || body.find("\"STRIKE\"") != std::string::npos) {
-                        m_remoteInput.strikeTriggered = true;
-                    }
-                    m_remoteInput.seq++;
+            const auto res = BGE::Net::Get(m_host, m_cinemaPort, "/gcc/input", 500);
+            const auto body = res.Ok() ? nlohmann::json::parse(res.Body, nullptr, false) : nlohmann::json();
+            const bool online = body.is_object();
+            {
+                std::lock_guard<std::mutex> lock(m_inputMutex);
+                if (!online) {
+                    m_remoteInput = {};
+                } else {
+                    auto number = [&](const char* k) { return body.contains(k) && body[k].is_number() ? body[k].get<float>() : 0.0f; };
+                    const std::string action = body.contains("action") && body["action"].is_string() ? body["action"].get<std::string>() : "NONE";
+                    const auto seq = static_cast<uint64_t>(number("seq"));
+                    m_remoteInput.moveX = number("move_x");
+                    m_remoteInput.moveZ = number("move_z");
+                    m_remoteInput.firePressed = action == "FIRE" || action == "STRIKE";
+                    m_remoteInput.dashPressed = action == "DASH";
+                    // A strike is a single press: count it once per message, and not on first contact.
+                    if (action == "STRIKE" && m_remoteInput.seq != 0 && seq != m_remoteInput.seq) m_remoteInput.strikeTriggered = true;
+                    m_remoteInput.seq = seq;
                 }
             }
-            std::this_thread::sleep_for(std::chrono::milliseconds(33)); // ~30Hz LAN controller poll
+            // About 30 Hz while connected; once a second while waiting for the server.
+            for (int waited = 0; waited < (online ? 33 : 1000) && m_running; waited += 33)
+                std::this_thread::sleep_for(std::chrono::milliseconds(33));
         }
     }
 
-    std::string m_endpoint;
-    std::string m_inputEndpoint;
+    std::string m_host = "127.0.0.1";
+    int m_gamingPort = 8081;
+    int m_cinemaPort = 8080;
     std::atomic<bool> m_running{false};
     std::thread m_worker;
     std::thread m_inputPoller;

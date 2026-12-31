@@ -8,15 +8,7 @@
 #include <thread>
 #include <chrono>
 
-#ifdef _WIN32
-  #include <winsock2.h>
-  #include <ws2tcpip.h>
-  #pragma comment(lib, "ws2_32.lib")
-#else
-  #include <sys/socket.h>
-  #include <arpa/inet.h>
-  #include <unistd.h>
-#endif
+#include "../Net/LocalHttp.hpp"
 
 using json = nlohmann::json;
 
@@ -26,57 +18,9 @@ AssetGeneratorBridge::AssetGeneratorBridge(std::string host, int port)
     : m_Host(std::move(host)), m_Port(port) {}
 
 std::string AssetGeneratorBridge::HttpRequest(const std::string& method, const std::string& path, const std::string& body) const {
-#ifdef _WIN32
-    WSADATA wsaData;
-    WSAStartup(MAKEWORD(2, 2), &wsaData);
-#endif
-    int sock = socket(AF_INET, SOCK_STREAM, 0);
-    if (sock < 0) return "";
-
-    sockaddr_in serverAddr{};
-    serverAddr.sin_family = AF_INET;
-    serverAddr.sin_port = htons(static_cast<uint16_t>(m_Port));
-    inet_pton(AF_INET, m_Host.c_str(), &serverAddr.sin_addr);
-
-    if (connect(sock, reinterpret_cast<sockaddr*>(&serverAddr), sizeof(serverAddr)) < 0) {
-#ifdef _WIN32
-        closesocket(sock);
-        WSACleanup();
-#else
-        close(sock);
-#endif
-        return "";
-    }
-
-    std::ostringstream req;
-    req << method << " " << path << " HTTP/1.1\r\n"
-        << "Host: " << m_Host << ":" << m_Port << "\r\n"
-        << "Content-Type: application/json\r\n"
-        << "Content-Length: " << body.size() << "\r\n"
-        << "Connection: close\r\n\r\n"
-        << body;
-
-    std::string rawReq = req.str();
-    send(sock, rawReq.c_str(), static_cast<int>(rawReq.size()), 0);
-
-    std::string response;
-    char buffer[4096];
-    int bytesRead = 0;
-    while ((bytesRead = recv(sock, buffer, sizeof(buffer) - 1, 0)) > 0) {
-        buffer[bytesRead] = '\0';
-        response.append(buffer, bytesRead);
-    }
-
-#ifdef _WIN32
-    closesocket(sock);
-    WSACleanup();
-#else
-    close(sock);
-#endif
-
-    auto headerEnd = response.find("\r\n\r\n");
-    if (headerEnd == std::string::npos) return "";
-    return response.substr(headerEnd + 4);
+    // Generating a mesh can take minutes on a laptop.
+    return method == "GET" ? Net::Get(m_Host, m_Port, path, 1000).Body
+                           : Net::Post(m_Host, m_Port, path, body, "application/json", 600000).Body;
 }
 
 bool AssetGeneratorBridge::IsServerHealthy() const {

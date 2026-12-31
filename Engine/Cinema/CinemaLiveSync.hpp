@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../Net/LocalHttp.hpp"
+
 #include "BriansCinemaAssetLoader.hpp"
 #include "../AI/CinemaNpcController.hpp"
 
@@ -9,11 +11,8 @@
 #include <sstream>
 #include <functional>
 #include <mutex>
-#include <netdb.h>
 #include <string>
-#include <sys/socket.h>
 #include <thread>
-#include <unistd.h>
 #include <utility>
 #include <vector>
 
@@ -225,7 +224,8 @@ private:
             } catch (...) {
                 // Keep polling resilient if GenerativeCinema server restarts
             }
-            std::this_thread::sleep_for(std::chrono::milliseconds(poll_interval_ms_));
+            for (int waited = 0; waited < poll_interval_ms_ && running_.load(); waited += 50)
+                std::this_thread::sleep_for(std::chrono::milliseconds(50));
         }
     }
 
@@ -311,99 +311,14 @@ private:
     }
 
     std::string HttpPost(const std::string& path, const std::string& body) const {
-        struct addrinfo hints {};
-        hints.ai_family = AF_UNSPEC;
-        hints.ai_socktype = SOCK_STREAM;
-
-        struct addrinfo* res = nullptr;
-        std::string port_str = std::to_string(port_);
-        if (getaddrinfo(host_.c_str(), port_str.c_str(), &hints, &res) != 0 || !res) {
-            return "";
-        }
-
-        int sock = -1;
-        for (struct addrinfo* p = res; p != nullptr; p = p->ai_next) {
-            sock = socket(p->ai_family, p->ai_socktype, p->ai_protocol);
-            if (sock < 0) continue;
-            if (connect(sock, p->ai_addr, p->ai_addrlen) == 0) break;
-            close(sock);
-            sock = -1;
-        }
-        freeaddrinfo(res);
-        if (sock < 0) return "";
-
-        std::string req =
-            "POST " + path + " HTTP/1.1\r\n"
-            "Host: " + host_ + ":" + port_str + "\r\n"
-            "Content-Type: application/json\r\n"
-            "Content-Length: " + std::to_string(body.size()) + "\r\n"
-            "Connection: close\r\n\r\n" + body;
-
-        if (send(sock, req.data(), req.size(), 0) < 0) {
-            close(sock);
-            return "";
-        }
-
-        std::string response;
-        char buf[4096];
-        ssize_t n = 0;
-        while ((n = recv(sock, buf, sizeof(buf), 0)) > 0) {
-            response.append(buf, static_cast<size_t>(n));
-        }
-        close(sock);
-
-        size_t header_end = response.find("\r\n\r\n");
-        if (header_end == std::string::npos) return "";
-        if (response.find("200 OK") == std::string::npos) return "";
-        return response.substr(header_end + 4);
+        // Regenerating a narrative can call a language model, so allow it time.
+        auto res = BGE::Net::Post(host_, port_, path, body, "application/json", 30000);
+        return res.Ok() ? res.Body : std::string();
     }
 
     std::string HttpGet(const std::string& path) const {
-        struct addrinfo hints {};
-        hints.ai_family = AF_UNSPEC;
-        hints.ai_socktype = SOCK_STREAM;
-
-        struct addrinfo* res = nullptr;
-        std::string port_str = std::to_string(port_);
-        if (getaddrinfo(host_.c_str(), port_str.c_str(), &hints, &res) != 0 || !res) {
-            return "";
-        }
-
-        int sock = -1;
-        for (struct addrinfo* p = res; p != nullptr; p = p->ai_next) {
-            sock = socket(p->ai_family, p->ai_socktype, p->ai_protocol);
-            if (sock < 0) continue;
-            if (connect(sock, p->ai_addr, p->ai_addrlen) == 0) {
-                break;
-            }
-            close(sock);
-            sock = -1;
-        }
-        freeaddrinfo(res);
-        if (sock < 0) return "";
-
-        std::string req =
-            "GET " + path + " HTTP/1.1\r\n"
-            "Host: " + host_ + ":" + port_str + "\r\n"
-            "Connection: close\r\n\r\n";
-
-        if (send(sock, req.data(), req.size(), 0) < 0) {
-            close(sock);
-            return "";
-        }
-
-        std::string response;
-        char buf[4096];
-        ssize_t n = 0;
-        while ((n = recv(sock, buf, sizeof(buf), 0)) > 0) {
-            response.append(buf, static_cast<size_t>(n));
-        }
-        close(sock);
-
-        size_t header_end = response.find("\r\n\r\n");
-        if (header_end == std::string::npos) return "";
-        if (response.find("200 OK") == std::string::npos) return "";
-        return response.substr(header_end + 4);
+        auto res = BGE::Net::Get(host_, port_, path, 2000);
+        return res.Ok() ? res.Body : std::string();
     }
 
     std::string host_;

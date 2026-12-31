@@ -29,14 +29,16 @@
     "roughness": 0.25
   },
   "rigidBody": {
-    "type": 2,
+    "type": 1,
     "mass": 75.0,
     "halfExtents": [
       0.45,
       0.9,
       0.45
     ],
-    "lockRotation": true
+    "lockRotation": true,
+    "friction": 0.0,
+    "restitution": 0.0
   },
   "csharpScript": {
     "assembly": "Sandbox/ArenaWaveShooter/Scripts/CSharp/ArenaWaveShooter.dll",

@@ -1,22 +1,19 @@
--- PlasmaBolt projectile script
-local boltSpeed = 28.0
+-- Plasma bolt: flies the way it was facing when fired and disappears on walls or after a while.
+local SPEED = 28.0
 local lifeRemaining = 1.6
 
 function OnStart(entity)
-    local fwd = GetForward(entity)
-    SetLinearVelocity(entity, fwd.x * boltSpeed, fwd.y * boltSpeed, fwd.z * boltSpeed)
+    local f = GetForward(entity)
+    SetLinearVelocity(entity, f.x * SPEED, f.y * SPEED, f.z * SPEED)
 end
 
 function OnUpdate(entity, dt)
     lifeRemaining = lifeRemaining - dt
-    if lifeRemaining <= 0.0 then
-        DestroyEntity(entity)
-    end
+    if lifeRemaining <= 0.0 then DestroyEntity(entity) end
 end
 
 function OnTriggerEnter(entity, other)
-    local tag = GetTag(other)
-    if tag == "Wall" then
+    if GetTag(other) == "Wall" then
         SpawnParticles("Sparks", GetPosition(entity), 10)
         DestroyEntity(entity)
     end

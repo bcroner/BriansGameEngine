@@ -49,6 +49,52 @@ void TerrainSystem::ScatterFoliage(int count, float minHeight) {
     m_Dirty = true;
 }
 
+void TerrainSystem::Reset() {
+    std::fill(m_Heights.begin(), m_Heights.end(), 0.0f);
+    m_FoliageMatrices.clear();
+    RebuildMesh();
+    m_Dirty = true;
+}
+
+bool TerrainSystem::HasRelief() const {
+    return std::any_of(m_Heights.begin(), m_Heights.end(), [](float h) { return std::abs(h) > 1e-4f; });
+}
+
+nlohmann::json TerrainSystem::ToJson() const {
+    nlohmann::json foliage = nlohmann::json::array();
+    for (const auto& m : m_FoliageMatrices) {
+        nlohmann::json row = nlohmann::json::array();
+        for (int c = 0; c < 4; ++c) for (int r = 0; r < 3; ++r) row.push_back(m[c][r]);
+        foliage.push_back(std::move(row));
+    }
+    return {{"Resolution", m_Res}, {"Size", m_Size}, {"Heights", m_Heights}, {"Foliage", std::move(foliage)}};
+}
+
+void TerrainSystem::FromJson(const nlohmann::json& j) {
+    if (!j.is_object()) return;
+    const int res = j.value("Resolution", m_Res);
+    const float size = j.value("Size", m_Size);
+    if (res < 1 || res > 1024 || size <= 0.0f || !j.contains("Heights") || !j["Heights"].is_array()) return;
+    const size_t expected = static_cast<size_t>(res + 1) * (res + 1);
+    if (j["Heights"].size() != expected) return;
+
+    m_Res = res;
+    m_Size = size;
+    m_Heights.clear();
+    for (const auto& h : j["Heights"]) m_Heights.push_back(h.is_number() ? h.get<float>() : 0.0f);
+    m_FoliageMatrices.clear();
+    if (j.contains("Foliage") && j["Foliage"].is_array()) {
+        for (const auto& row : j["Foliage"]) {
+            if (!row.is_array() || row.size() != 12) continue;
+            glm::mat4 m(1.0f);
+            for (int c = 0; c < 4; ++c) for (int r = 0; r < 3; ++r) if (row[c * 3 + r].is_number()) m[c][r] = row[c * 3 + r].get<float>();
+            m_FoliageMatrices.push_back(m);
+        }
+    }
+    RebuildMesh();
+    m_Dirty = true;
+}
+
 void TerrainSystem::RebuildMesh() {
     int stride = m_Res + 1;
     float half = m_Size * 0.5f;

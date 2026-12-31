@@ -2,10 +2,13 @@ name: BriansGameEngine Cross-Platform CI
 
 on:
   push:
-    branches: [ main ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   native-build:
@@ -14,57 +17,71 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-14, ubuntu-latest, windows-latest]
-
+        os: [macos-latest, ubuntu-latest, windows-latest]
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           submodules: recursive
 
-      - name: Install Linux Dependencies
+      - name: Install Linux dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential cmake ninja-build libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dev libasound2-dev
+          sudo apt-get install -y libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxext-dev libgl1-mesa-dev libwayland-dev libxkbcommon-dev wayland-protocols xvfb
 
-      - name: Configure CMake
-        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DGENERATE_DOCS=OFF -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 8.0.x
 
-      - name: Build Native Targets
-        run: cmake --build build --config Release --parallel
+      - name: Build C# samples
+        run: |
+          dotnet build -c Release Sandbox/ArenaWaveShooter/Scripts/CSharp/ArenaWaveShooter.csproj
+          dotnet build Sandbox/CSharpScripts/GameScripts.csproj
 
-      - name: Run CTest Suite
-        run: ctest --test-dir build -C Release -E lua-testsuite --output-on-failure
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --config Release --parallel 4
+
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure --timeout 300
+
+      - name: Run the player and editor headlessly
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p shots
+          xvfb-run -a build/BriansGamePlayer Sandbox/ArenaWaveShooter/arena_wave_shooter.bge.json --frames 200 --screenshot shots/player.png
+          xvfb-run -a build/BriansGameEditor Sandbox/ArenaWaveShooter/arena_wave_shooter.bge.json --play --frames 60 --screenshot shots/editor.png
+
+      - name: Upload screenshots
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: shots/
 
   webassembly-build:
     name: WebAssembly / WebGL2 Player
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
-        with:
-          submodules: recursive
+        uses: actions/checkout@v5
 
-      - name: Setup Emscripten SDK
-        uses: mymindstorm/setup-emsdk@v14
-        with:
-          version: latest
+      - name: Set up Emscripten
+        run: |
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$HOME/emsdk"
+          "$HOME/emsdk/emsdk" install latest
+          "$HOME/emsdk/emsdk" activate latest
 
-      - name: Configure WebAssembly CMake
-        run: emcmake cmake -B build-web -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: ./Web/build_web.sh
 
-      - name: Build BriansGamePlayer (Wasm)
-        run: cmake --build build-web --target BriansGamePlayer --parallel
-
-      - name: Upload WebGL2 Artifact
+      - name: Upload web build
         uses: actions/upload-artifact@v4
         with:
           name: BriansGamePlayer-WebGL2
-          path: |
-            build-web/BriansGamePlayer.html
-            build-web/BriansGamePlayer.js
-            build-web/BriansGamePlayer.wasm
-            build-web/BriansGamePlayer.data
-          if-no-files-found: warn
+          path: WebBuild/
+          if-no-files-found: error
