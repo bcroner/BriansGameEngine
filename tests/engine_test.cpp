@@ -518,8 +518,13 @@ void TestCSharp() {
     assert(play.CSharp().IsRuntimeReady());
     assert(Near(play.Api().Position(s.FindEntityByName("PlayerHero")).x, 9.5f, 0.6f)); // moved by C#
     assert(play.Api().CountWithTag("Projectile") > 0);
-    for (int i = 0; i < 120; ++i) play.Update(kDt, {0, 0, 0}, {0, 0, -1});
-    assert(play.Api().CountWithTag("Enemy") > 0); // spawned by the C# wave director
+    // Drones appear at random spots, so one can be shot or rammed before the loop ends.
+    bool spawned = false; // by the C# wave director
+    for (int i = 0; i < 120; ++i) {
+        play.Update(kDt, {0, 0, 0}, {0, 0, -1});
+        spawned = spawned || play.Api().CountWithTag("Enemy") > 0;
+    }
+    assert(spawned);
     play.CSharp().InvokeStatic("ArenaWaveShooter.WaveDirector", "RegisterKill", 100);
     auto logged = [&](const char* t) { return std::any_of(log.begin(), log.end(), [&](const auto& l) { return l.find(t) != std::string::npos; }); };
     assert(logged("Arena Wave 1 started") && logged("Score: 100") && !logged("Error") && !logged("threw"));
@@ -531,7 +536,9 @@ void TestCSharp() {
 
 } // namespace
 
-int main() {
+// engine_test [name] runs only the tests whose name contains the text.
+int main(int argc, char** argv) {
+    const std::string only = argc > 1 ? argv[1] : "";
     const std::pair<const char*, void (*)()> tests[] = {
         {"Scene round trip", TestSceneRoundTrip}, {"Bad files", TestBadFiles}, {"Sandbox scenes", TestSandboxScenesLoad},
         {"Prefab round trip", TestPrefabRoundTrip}, {"Play/Stop snapshot", TestSnapshot}, {"Physics", TestPhysics},
@@ -540,6 +547,7 @@ int main() {
         {"Mesh assets", TestMeshAssets}, {"Export", TestExport}, {"Arena game", TestArenaGame}, {"C#", TestCSharp}};
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     for (const auto& [name, fn] : tests) {
+        if (std::string(name).find(only) == std::string::npos) continue;
         std::printf("[ RUN  ] %s\n", name);
         fn();
         std::printf("[ PASS ] %s\n", name);
