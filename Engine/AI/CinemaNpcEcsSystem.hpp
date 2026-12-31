@@ -1,6 +1,7 @@
+#pragma once
+
 #include "../Cinema/CinemaLiveSync.hpp"
 #include "GenerativeGamingBridge.hpp"
-#pragma once
 
 #include "CinemaNpcController.hpp"
 #include "../ECS/Scene.hpp"
@@ -204,13 +205,15 @@ public:
         BGE::Scene& scene,
         const CinemaNpcController& protag_ai,
         const CinemaNpcController& antag_ai,
-        float dt
+        float dt,
+        bool live_scene
     ) {
+        std::lock_guard lock(scene.Mutex());
         auto& reg = scene.Registry();
 
         auto cinema_view = reg.view<BGE::CinemaCharacterComponent, BGE::TransformComponent>();
         for (auto [entity, cc, tx] : cinema_view.each()) {
-            if (cc.SyncWithLiveServer) {
+            if (cc.SyncWithLiveServer && live_scene) {
                 const auto& src = (cc.Role == "antagonist") ? antag_ai.GetState() : protag_ai.GetState();
                 cc.Openness = src.ocean.openness;
                 cc.Conscientiousness = src.ocean.conscientiousness;
@@ -253,6 +256,10 @@ public:
             auto decision = EvaluateCustomOcean(self_cc, proximity_vuln, threat);
             ApplyNpcAction(self_tx, target_tx, dir, dist, decision, self_cc, dt);
         }
+
+        // Entities that are only recognised by name ("PlayerHero", "SeekerDrone") are directed while
+        // GenerativeCinema is connected. Without it they belong to the game's own scripts.
+        if (!live_scene) return;
 
         entt::entity protag_entity = entt::null;
         entt::entity antag_entity = entt::null;

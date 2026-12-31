@@ -6,6 +6,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include <nlohmann/json.hpp>
+#include "generative_bridge/DdgSceneRuntime.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -13,6 +14,7 @@
 #include <cmath>
 #include <algorithm>
 #include <fstream>
+#include <initializer_list>
 #include <string>
 #include <vector>
 #include <unordered_map>
@@ -70,6 +72,9 @@ static int g_Wave = 1;
 static int g_DronesToSpawn = 4;
 static int g_Score = 0;
 static int g_PlayerHP = 100;
+static bool g_HasPlayer = false;   // the arena rules only run in scenes that have a player
+static bool g_CrystalMode = false;
+static bool g_Phonon = true;
 
 static const char* kVertSrc = R"(#version 300 es
 layout(location = 0) in vec3 aPos;
@@ -81,7 +86,7 @@ out vec3 vWorldPos;
 void main() {
     vec4 wp = uModel * vec4(aPos, 1.0);
     vWorldPos = wp.xyz;
-    vNormal = mat3(uModel) * aNormal;
+    vNormal = transpose(inverse(mat3(uModel))) * aNormal;
     gl_Position = uMVP * vec4(aPos, 1.0);
 }
 )";
@@ -101,6 +106,7 @@ out vec4 FragColor;
 
 void main() {
     vec3 N = normalize(vNormal);
+    if (!gl_FrontFacing) N = -N;
     vec3 L = normalize(-uLightDir);
     vec3 V = normalize(uCamPos - vWorldPos);
     vec3 H = normalize(L + V);
@@ -198,46 +204,32 @@ static void BuildBuiltinPrimitives() {
 
 static bool LoadBdbMesh(const std::string& path) {
     if (g_Meshes.count(path)) return true;
-    std::ifstream f(path, std::ios::binary);
-    if (!f.is_open()) return false;
-
-    std::vector<uint8_t> buf((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
-    if (buf.size() < 20 || std::memcmp(buf.data(), "BDB1", 4) != 0) return false;
-
-    uint32_t vertCount = 0, triCount = 0;
-    std::memcpy(&vertCount, buf.data() + 8, 4);
-    std::memcpy(&triCount, buf.data() + 12, 4);
-
-    size_t offset = 20;
-    size_t posBytes = static_cast<size_t>(vertCount) * 3 * sizeof(float);
-    size_t idxBytes = static_cast<size_t>(triCount) * 3 * sizeof(uint32_t);
-    if (buf.size() < offset + posBytes + idxBytes || vertCount == 0) return false;
-
-    std::vector<glm::vec3> positions(vertCount);
-    std::memcpy(positions.data(), buf.data() + offset, posBytes);
-    offset += posBytes;
-
-    std::vector<uint32_t> indices(triCount * 3);
-    std::memcpy(indices.data(), buf.data() + offset, idxBytes);
-
-    std::vector<glm::vec3> normals(vertCount, glm::vec3(0.0f));
-    for (uint32_t t = 0; t < triCount; ++t) {
-        uint32_t i0 = indices[t * 3 + 0], i1 = indices[t * 3 + 1], i2 = indices[t * 3 + 2];
-        if (i0 < vertCount && i1 < vertCount && i2 < vertCount) {
-            glm::vec3 fn = glm::cross(positions[i1] - positions[i0], positions[i2] - positions[i0]);
-            normals[i0] += fn; normals[i1] += fn; normals[i2] += fn;
-        }
+    // The same reader the desktop engine uses, so both BDB1 layouts work.
+    brians_engine::ddg::LoadedDdgMesh mesh;
+    try {
+        mesh = brians_engine::ddg::DdgSceneRuntime::load_from_file(path);
+    } catch (const std::exception& e) {
+        std::printf("[BGE WebGL2] %s\n", e.what());
+        return false;
     }
+    if (mesh.vertices.empty() || mesh.faces.empty()) return false;
 
-    std::vector<float> interleaved;
-    interleaved.reserve(vertCount * 6);
-    for (uint32_t i = 0; i < vertCount; ++i) {
-        glm::vec3 n = glm::length(normals[i]) > 1e-6f ? glm::normalize(normals[i]) : glm::vec3(0.0f, 1.0f, 0.0f);
-        interleaved.insert(interleaved.end(), {positions[i].x, positions[i].y, positions[i].z, n.x, n.y, n.z});
+    // Fit into the same 2.5-unit box as the desktop renderer.
+    const glm::vec3 lo(mesh.bbox_min.x, mesh.bbox_min.y, mesh.bbox_min.z), hi(mesh.bbox_max.x, mesh.bbox_max.y, mesh.bbox_max.z);
+    const glm::vec3 centre = (lo + hi) * 0.5f, size = hi - lo;
+    const float fit = 2.5f / std::max(1e-4f, std::max(size.x, std::max(size.y, size.z)));
+    std::vector<float> verts;
+    verts.reserve(mesh.faces.size() * 18);
+    for (const auto& f : mesh.faces) {
+        glm::vec3 p[3];
+        for (int k = 0; k < 3; ++k) p[k] = (glm::vec3(mesh.vertices[f[k]].x, mesh.vertices[f[k]].y, mesh.vertices[f[k]].z) - centre) * fit;
+        glm::vec3 n = glm::cross(p[1] - p[0], p[2] - p[0]);
+        if (glm::length(n) < 1e-9f) continue;
+        n = glm::normalize(n);
+        for (const auto& v : p) verts.insert(verts.end(), {v.x, v.y, v.z, n.x, n.y, n.z});
     }
-
-    g_Meshes[path] = UploadMesh(interleaved, indices);
-    std::printf("[BGE WebGL2] Loaded .bdb mesh %s (%u verts, %u tris)\n", path.c_str(), vertCount, triCount);
+    if (verts.empty()) return false;
+    g_Meshes[path] = UploadMesh(verts, {});
     return true;
 }
 
@@ -248,59 +240,105 @@ static glm::vec3 ReadVec3(const json& obj, const char* key, glm::vec3 defVal) {
     return defVal;
 }
 
+static const json* Pick(const json& obj, std::initializer_list<const char*> keys) {
+    if (!obj.is_object()) return nullptr;
+    for (const char* k : keys) if (auto it = obj.find(k); it != obj.end()) return &*it;
+    return nullptr;
+}
+
+static std::string ReadString(const json& obj, std::initializer_list<const char*> keys, const std::string& fallback) {
+    const json* v = Pick(obj, keys);
+    return v && v->is_string() ? v->get<std::string>() : fallback;
+}
+
+static std::string ResolvePath(const std::string& path) {
+    if (path.empty() || path.front() == '/' || path.rfind("Primitives/", 0) == 0) return path;
+    return "/" + path;
+}
+
+static bool FileExists(const std::string& path) { return std::ifstream(path).good(); }
+
+// Reads editor exports ("Entities", "Transform") and the hand-written Sandbox files ("entities", "transform").
 extern "C" EMSCRIPTEN_KEEPALIVE bool LoadBgeScene(const char* scenePath) {
     std::ifstream f(scenePath);
     if (!f.is_open()) return false;
+    const json doc = json::parse(f, nullptr, false);
+    const json* entities = Pick(doc, {"Entities", "entities"});
+    if (!entities || !entities->is_array()) return false;
 
-    json doc;
-    try { f >> doc; } catch (...) { return false; }
-
-    g_CurrentScenePath = scenePath;
+    const std::string path = scenePath; // the argument may point into g_CurrentScenePath
+    g_CurrentScenePath = path;
     g_Entities.clear();
+    g_CrystalMode = false;
     g_Wave = 1;
     g_DronesToSpawn = 4;
     g_SpawnTimer = 0.8f;
     g_Score = 0;
     g_PlayerHP = 100;
+    g_AmbientLight = glm::vec3(0.22f);
+    g_LightDir = glm::vec3(-0.6f, -1.0f, -0.4f);
+    g_LightColor = glm::vec3(1.0f);
+    g_LightIntensity = 1.0f;
 
-    if (doc.contains("environment")) {
-        const auto& env = doc["environment"];
-        g_AmbientLight = ReadVec3(env, "ambientLight", g_AmbientLight);
-        if (env.contains("directionalLight")) {
-            const auto& dl = env["directionalLight"];
-            g_LightDir = ReadVec3(dl, "direction", g_LightDir);
-            g_LightColor = ReadVec3(dl, "color", g_LightColor);
-            g_LightIntensity = dl.value("intensity", 2.0f);
+    if (const json* env = Pick(doc, {"Environment", "environment"})) {
+        g_AmbientLight = ReadVec3(*env, "ambientLight", g_AmbientLight);
+        if (const json* dl = Pick(*env, {"directionalLight"})) {
+            g_LightDir = ReadVec3(*dl, "direction", g_LightDir);
+            g_LightColor = ReadVec3(*dl, "color", g_LightColor);
+            if (const json* i = Pick(*dl, {"intensity"}); i && i->is_number()) g_LightIntensity = i->get<float>();
         }
     }
 
-    if (doc.contains("entities") && doc["entities"].is_array()) {
-        for (const auto& item : doc["entities"]) {
-            WebEntity ent;
-            ent.name = item.value("name", "Entity");
-            ent.tag = item.value("tag", "Untagged");
-            if (item.contains("transform")) {
-                ent.position = ReadVec3(item["transform"], "position", glm::vec3(0.0f));
-                ent.rotationDeg = ReadVec3(item["transform"], "rotation", glm::vec3(0.0f));
-                ent.scale = ReadVec3(item["transform"], "scale", glm::vec3(1.0f));
-            }
-            if (item.contains("meshRenderer")) {
-                const auto& mr = item["meshRenderer"];
-                ent.meshKey = mr.value("mesh", "Primitives/Cube");
-                ent.albedo = ReadVec3(mr, "albedo", glm::vec3(0.75f));
-                ent.emissive = ReadVec3(mr, "emissive", glm::vec3(0.0f));
-                if (ent.meshKey.size() > 4 && ent.meshKey.substr(ent.meshKey.size() - 4) == ".bdb") {
-                    LoadBdbMesh(ent.meshKey);
-                }
-            }
-            if (!ent.meshKey.empty()) {
-                ent.radius = (ent.tag == "Player") ? 0.65f : 0.7f;
-                g_Entities.push_back(std::move(ent));
-            }
+    g_HasPlayer = false;
+    for (const auto& item : *entities) {
+        if (!item.is_object()) continue;
+        WebEntity ent;
+        ent.name = ReadString(item, {"Tag", "name"}, "Entity");
+        ent.tag = ReadString(item, {"Group", "tag"}, "Untagged");
+        if (const json* t = Pick(item, {"Transform", "transform"})) {
+            const bool upper = item.contains("Transform");
+            ent.position = ReadVec3(*t, upper ? "Position" : "position", glm::vec3(0.0f));
+            ent.rotationDeg = ReadVec3(*t, upper ? "Rotation" : "rotation", glm::vec3(0.0f));
+            ent.scale = ReadVec3(*t, upper ? "Scale" : "scale", glm::vec3(1.0f));
         }
+        const json* mr = Pick(item, {"MeshRenderer", "meshRenderer", "mesh"});
+        if (!mr) continue;
+        ent.meshKey = ResolvePath(ReadString(*mr, {"AssetPath", "assetPath", "mesh"}, ""));
+        if (ent.meshKey.empty()) ent.meshKey = "Primitives/Cube";
+        ent.albedo = ReadVec3(*mr, mr->contains("BaseColor") ? "BaseColor" : mr->contains("baseColor") ? "baseColor" : "albedo", glm::vec3(0.75f));
+        ent.emissive = ReadVec3(*mr, mr->contains("Emissive") ? "Emissive" : "emissive", glm::vec3(0.0f));
+        if (ent.meshKey.size() > 4 && ent.meshKey.substr(ent.meshKey.size() - 4) == ".bdb") LoadBdbMesh(ent.meshKey);
+        ent.radius = (ent.tag == "Player") ? 0.65f : 0.7f;
+        g_HasPlayer = g_HasPlayer || ent.tag == "Player";
+        g_Entities.push_back(std::move(ent));
     }
     return true;
 }
+
+struct Crystal { const char* name; const char* file; };
+static const Crystal kCrystals[] = {
+    {"ZnCl2", "zncl2_network"}, {"CdI2", "cdi2_layers"}, {"HgCl2", "hgcl2_crystal"}, {"NaCl", "nacl_rocksalt"},
+    {"Diamond Cubic", "diamond_cubic"}, {"Ice Ih", "ice_ih_hexagonal"}, {"Perovskite CaTiO3", "perovskite_catio3"},
+    {"Rutile TiO2", "rutile_tio2"}, {"Alpha-Quartz SiO2", "alpha_quartz_sio2"}, {"Fluorite CaF2", "cod_fluorite_2x2x2"}, {"Calcite CaCO3", "cod_calcite_2x2x2"}};
+
+// Called by the page's menu. A negative index returns to the game scene.
+extern "C" EMSCRIPTEN_KEEPALIVE int SelectCrystal(int index) {
+    if (index < 0 || index >= static_cast<int>(sizeof(kCrystals) / sizeof(kCrystals[0]))) return LoadBgeScene(std::string(g_CurrentScenePath).c_str());
+    const std::string path = std::string("/Sandbox/Crystals/") + kCrystals[index].file + ".bdb";
+    if (!LoadBdbMesh(path)) return 0;
+    WebEntity e;
+    e.name = kCrystals[index].name;
+    e.meshKey = path;
+    e.position = glm::vec3(0.0f, 1.0f, 0.0f);
+    e.scale = glm::vec3(3.0f);
+    e.albedo = glm::vec3(0.45f, 0.75f, 0.95f);
+    g_Entities.assign(1, e);
+    g_CrystalMode = true;
+    g_CamDist = 14.0f;
+    return 1;
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE int TogglePhonon() { g_Phonon = !g_Phonon; return g_Phonon ? 1 : 0; }
 
 static void SpawnPlasmaBolt(const glm::vec3& origin, const glm::vec3& dir) {
     WebEntity bolt;
@@ -341,10 +379,13 @@ static void StepPhysicsAndGameplay(float dt) {
     g_DashCooldown = std::max(0.0f, g_DashCooldown - dt);
 
     if (glfwGetKey(g_Window, GLFW_KEY_R) == GLFW_PRESS) {
-        LoadBgeScene(g_CurrentScenePath.c_str());
+        LoadBgeScene(std::string(g_CurrentScenePath).c_str());
         return;
     }
+    if (!g_HasPlayer || g_CrystalMode) return;
 
+    // Spawning grows the entity list, so make room first: `player` must stay valid until the end.
+    g_Entities.reserve(g_Entities.size() + 4);
     WebEntity* player = nullptr;
     for (auto& e : g_Entities) {
         if (e.alive && e.tag == "Player") { player = &e; break; }
@@ -465,7 +506,10 @@ static void ScrollCallback(GLFWwindow* win, double xoff, double yoff) {
 }
 
 static void MainLoop() {
-    const float dt = 0.016f;
+    static double last = glfwGetTime();
+    const double now = glfwGetTime();
+    const float dt = glm::clamp(static_cast<float>(now - last), 0.0f, 0.05f); // same speed on 60 and 120 Hz screens
+    last = now;
     g_Time += dt;
     StepPhysicsAndGameplay(dt);
 
@@ -501,11 +545,17 @@ static void MainLoop() {
         if (it == g_Meshes.end()) it = g_Meshes.find("Primitives/Cube");
         if (it == g_Meshes.end()) continue;
 
+        glm::vec3 rotation = ent.rotationDeg, scale = ent.scale;
+        if (g_CrystalMode) {
+            rotation.y += g_Time * 18.0f;
+            if (g_Phonon) scale *= 1.0f + 0.04f * std::sin(g_Time * 4.2f);
+        }
+        // X, then Y, then Z: the same order as the desktop engine.
         glm::mat4 model = glm::translate(glm::mat4(1.0f), ent.position);
-        model = glm::rotate(model, glm::radians(ent.rotationDeg.y), glm::vec3(0.0f, 1.0f, 0.0f));
-        model = glm::rotate(model, glm::radians(ent.rotationDeg.x), glm::vec3(1.0f, 0.0f, 0.0f));
-        model = glm::rotate(model, glm::radians(ent.rotationDeg.z), glm::vec3(0.0f, 0.0f, 1.0f));
-        model = glm::scale(model, ent.scale);
+        model = glm::rotate(model, glm::radians(rotation.z), glm::vec3(0.0f, 0.0f, 1.0f));
+        model = glm::rotate(model, glm::radians(rotation.y), glm::vec3(0.0f, 1.0f, 0.0f));
+        model = glm::rotate(model, glm::radians(rotation.x), glm::vec3(1.0f, 0.0f, 0.0f));
+        model = glm::scale(model, scale);
 
         glm::mat4 mvp = proj * view * model;
         glUniformMatrix4fv(locModel, 1, GL_FALSE, glm::value_ptr(model));
@@ -521,12 +571,15 @@ static void MainLoop() {
         }
     }
 
-    if (static_cast<int>(g_Time * 10) % 5 == 0) {
-        char hudCmd[256];
-        std::snprintf(hudCmd, sizeof(hudCmd),
-                      "if(Module.setStatus) Module.setStatus('Wave %d | Score: %d | HP: %d%% | WASD/Arrows Move, Space Fire, Shift Dash, R Reset');",
-                      g_Wave, g_Score, g_PlayerHP);
-        emscripten_run_script(hudCmd);
+    static float nextHud = 0.0f;
+    if (g_Time >= nextHud) {
+        nextHud = g_Time + 0.25f;
+        char text[256];
+        if (g_CrystalMode) std::snprintf(text, sizeof(text), "%s | Drag to orbit, scroll to zoom", g_Entities.empty() ? "" : g_Entities[0].name.c_str());
+        else if (!g_HasPlayer) std::snprintf(text, sizeof(text), "%zu entities | Drag to orbit, scroll to zoom", g_Entities.size());
+        else if (g_PlayerHP <= 0) std::snprintf(text, sizeof(text), "Defeated on wave %d with %d points | Press R to play again", g_Wave, g_Score);
+        else std::snprintf(text, sizeof(text), "Wave %d | Score %d | HP %d%% | WASD/Arrows move, Space fire, Shift dash, R restart", g_Wave, g_Score, g_PlayerHP);
+        EM_ASM({ if (Module.setStatus) Module.setStatus(UTF8ToString($0)); }, text);
     }
 
     glfwSwapBuffers(g_Window);
@@ -556,9 +609,9 @@ int main() {
 
     BuildBuiltinPrimitives();
     LoadBdbMesh("/Sandbox/GeneratedAssets/cyber_interceptor.bdb");
-    if (!LoadBgeScene("/Sandbox/ArenaWaveShooter/ArenaWaveShooter.bge.json")) {
+    // An exported game puts its scene at the root; otherwise show the bundled arena.
+    if (!FileExists("/scene.bge.json") || !LoadBgeScene("/scene.bge.json"))
         LoadBgeScene("/Sandbox/ArenaWaveShooter/arena_wave_shooter.bge.json");
-    }
 
     emscripten_set_main_loop(MainLoop, 0, 1);
     return 0;

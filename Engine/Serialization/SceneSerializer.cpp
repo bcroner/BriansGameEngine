@@ -1,118 +1,123 @@
 #include "SceneSerializer.hpp"
+#include "ComponentJson.hpp"
 #include "../ECS/Components.hpp"
-#include "GLBAssetLoader.hpp"
-#include <nlohmann/json.hpp>
+#include <algorithm>
 #include <fstream>
+#include <unordered_set>
 
 using json = nlohmann::json;
 
 namespace BGE {
 
-bool SceneSerializer::SerializeToJSON(const std::string& filepath) {
-    std::lock_guard<std::mutex> lock(m_Scene.Mutex());
+json SceneSerializer::ToJson() {
+    std::lock_guard lock(m_Scene.Mutex());
     json root;
     root["Scene"] = m_Scene.GetName();
+    root["Version"] = 2;
+    root["Environment"] = EnvironmentToJson(m_Scene.Environment());
     root["Entities"] = json::array();
 
     auto& reg = m_Scene.Registry();
-    for (auto entity : reg.view<TagComponent>()) {
-        json entJson;
-        if (reg.all_of<TagComponent>(entity)) {
-            entJson["Tag"] = reg.get<TagComponent>(entity).Tag;
+    std::vector<entt::entity> order;
+    for (auto e : reg.view<TagComponent>()) order.push_back(e);
+    std::reverse(order.begin(), order.end()); // views run newest first; save in creation order
+    for (auto e : order) root["Entities"].push_back(EntityToJson(reg, e));
+
+    if (m_Terrain && m_Terrain->HasContent()) root["Terrain"] = m_Terrain->ToJson();
+    return root;
+}
+
+bool SceneSerializer::SerializeToJSON(const std::string& filepath) {
+    const std::string text = ToJson().dump(4, ' ', false, json::error_handler_t::replace);
+    std::ofstream out(filepath, std::ios::trunc);
+    out << text;
+    out.flush();
+    if (out.good()) return true;
+    m_Error = "Could not write " + filepath;
+    return false;
+}
+
+void SceneSerializer::FromJson(const json& root) {
+    std::lock_guard lock(m_Scene.Mutex());
+    m_Scene.Clear();
+    std::string name = "LoadedScene";
+    for (const char* k : {"Scene", "sceneName", "scene"})
+        if (root.contains(k) && root[k].is_string()) { name = root[k].get<std::string>(); break; }
+    m_Scene.SetName(name);
+
+    for (const char* k : {"Environment", "environment"})
+        if (root.contains(k)) ApplyEnvironmentJson(m_Scene.Environment(), root[k]);
+
+    for (const char* k : {"Entities", "entities"}) {
+        if (!root.contains(k) || !root[k].is_array()) continue;
+        for (const auto& ej : root[k]) {
+            if (!ej.is_object()) continue;
+            const auto e = m_Scene.CreateEntity(EntityNameFromJson(ej, "Entity"));
+            ApplyEntityJson(m_Scene.Registry(), e, ej);
         }
-        if (reg.all_of<TransformComponent>(entity)) {
-            const auto& tc = reg.get<TransformComponent>(entity);
-            entJson["Transform"] = {
-                {"Position", {tc.Position.x, tc.Position.y, tc.Position.z}},
-                {"Rotation", {tc.Rotation.x, tc.Rotation.y, tc.Rotation.z}},
-                {"Scale",    {tc.Scale.x, tc.Scale.y, tc.Scale.z}}
-            };
-        }
-        if (reg.all_of<MeshRendererComponent>(entity)) {
-            const auto& mc = reg.get<MeshRendererComponent>(entity);
-            entJson["MeshRenderer"] = {
-                {"AssetPath", mc.AssetPath},
-                {"BaseColor", {mc.BaseColor.r, mc.BaseColor.g, mc.BaseColor.b, mc.BaseColor.a}}
-            };
-        }
-        if (reg.all_of<ScriptComponent>(entity)) {
-            const auto& sc = reg.get<ScriptComponent>(entity);
-            entJson["Script"] = {{"ScriptPath", sc.ScriptPath}, {"Active", sc.Active}};
-        }
-        if (reg.all_of<CinemaCharacterComponent>(entity)) {
-            const auto& cc = reg.get<CinemaCharacterComponent>(entity);
-            entJson["CinemaCharacter"] = {
-                {"Role", cc.Role},
-                {"SyncWithLiveServer", cc.SyncWithLiveServer},
-                {"AllowLethalResolution", cc.AllowLethalResolution},
-                {"Openness", cc.Openness},
-                {"Conscientiousness", cc.Conscientiousness},
-                {"Extraversion", cc.Extraversion},
-                {"Agreeableness", cc.Agreeableness},
-                {"Neuroticism", cc.Neuroticism}
-            };
-        }
-        root["Entities"].push_back(entJson);
+        break;
     }
 
-    std::ofstream out(filepath);
-    if (!out.is_open()) return false;
-    out << root.dump(4);
-    return true;
+    if (m_Terrain) {
+        m_Terrain->Reset();
+        if (root.contains("Terrain")) m_Terrain->FromJson(root["Terrain"]);
+    }
 }
 
 bool SceneSerializer::DeserializeFromJSON(const std::string& filepath) {
     std::ifstream in(filepath);
-    if (!in.is_open()) return false;
+    if (!in.is_open()) { m_Error = "Could not open " + filepath; return false; }
+    const json root = json::parse(in, nullptr, false);
+    if (root.is_discarded()) { m_Error = filepath + " is not valid JSON"; return false; }
+    if (!root.is_object() || !(root.contains("Entities") || root.contains("entities"))) {
+        m_Error = filepath + " is not a scene file (no entity list)";
+        return false;
+    }
+    FromJson(root);
+    m_Error.clear();
+    return true;
+}
 
-    json root;
-    in >> root;
-    m_Scene.SetName(root.value("Scene", "LoadedScene"));
+void SceneSnapshot::Capture(Scene& scene) {
+    std::lock_guard lock(scene.Mutex());
+    m_Entities.clear();
+    for (auto e : scene.Registry().view<TagComponent>()) m_Entities.emplace_back(e, EntityToJson(scene.Registry(), e));
+    m_Environment = scene.Environment();
+    m_Name = scene.GetName();
+    m_Valid = true;
+}
 
-    for (const auto& entJson : root["Entities"]) {
-        std::string tag = entJson.value("Tag", "Entity");
-        entt::entity entity = m_Scene.CreateEntity(tag);
+void SceneSnapshot::Restore(Scene& scene) {
+    if (!m_Valid) return;
+    std::lock_guard lock(scene.Mutex());
+    auto& reg = scene.Registry();
 
-        if (entJson.contains("Transform")) {
-            auto& tc = m_Scene.Registry().get<TransformComponent>(entity);
-            auto p = entJson["Transform"]["Position"];
-            auto r = entJson["Transform"]["Rotation"];
-            auto s = entJson["Transform"]["Scale"];
-            tc.Position = {p[0], p[1], p[2]};
-            tc.Rotation = {r[0], r[1], r[2]};
-            tc.Scale    = {s[0], s[1], s[2]};
-        }
-        if (entJson.contains("MeshRenderer")) {
-            auto& mc = m_Scene.Registry().emplace<MeshRendererComponent>(entity);
-            mc.AssetPath = entJson["MeshRenderer"].value("AssetPath", "");
-            auto c = entJson["MeshRenderer"]["BaseColor"];
-            mc.BaseColor = {c[0], c[1], c[2], c[3]};
-            if (!mc.AssetPath.empty()) {
-                auto mesh = GLBAssetLoader::LoadGLTFOrGLB(mc.AssetPath);
-                mc.Loaded = mesh.Valid;
-                mc.VertexCount = static_cast<uint32_t>(mesh.Positions.size() / 3);
-                mc.IndexCount = static_cast<uint32_t>(mesh.Indices.size());
-            }
-        }
-        if (entJson.contains("Script")) {
-            auto& sc = m_Scene.Registry().emplace<ScriptComponent>(entity);
-            sc.ScriptPath = entJson["Script"].value("ScriptPath", "");
-            sc.Active = entJson["Script"].value("Active", true);
-        }
-        if (entJson.contains("CinemaCharacter")) {
-            const auto& cj = entJson["CinemaCharacter"];
-            auto& cc = m_Scene.Registry().emplace<CinemaCharacterComponent>(entity);
-            cc.Role = cj.value("Role", std::string("protagonist"));
-            cc.SyncWithLiveServer = cj.value("SyncWithLiveServer", true);
-            cc.AllowLethalResolution = cj.value("AllowLethalResolution", true);
-            cc.Openness = cj.value("Openness", 0.65f);
-            cc.Conscientiousness = cj.value("Conscientiousness", 0.12f);
-            cc.Extraversion = cj.value("Extraversion", 0.70f);
-            cc.Agreeableness = cj.value("Agreeableness", 0.35f);
-            cc.Neuroticism = cj.value("Neuroticism", 0.30f);
+    std::unordered_set<entt::entity> keep;
+    for (const auto& [e, j] : m_Entities) keep.insert(e);
+    std::vector<entt::entity> spawned;
+    for (auto e : reg.view<TagComponent>()) if (!keep.contains(e)) spawned.push_back(e);
+    for (auto e : spawned) reg.destroy(e);
+
+    for (const auto& [saved, j] : m_Entities) {
+        entt::entity e = saved;
+        MeshRendererComponent mesh;
+        const bool hadMesh = reg.valid(e) && reg.all_of<MeshRendererComponent>(e);
+        if (hadMesh) mesh = reg.get<MeshRendererComponent>(e);
+        if (!reg.valid(e)) e = reg.create(saved);
+        RemoveSerializableComponents(reg, e);
+        reg.emplace_or_replace<TagComponent>(e);
+        reg.emplace_or_replace<TransformComponent>(e);
+        ApplyEntityJson(reg, e, j);
+        // Keep mesh bookkeeping when the asset did not change, so nothing is reloaded needlessly.
+        if (auto* mc = reg.try_get<MeshRendererComponent>(e); mc && hadMesh && mesh.AssetPath == mc->AssetPath) {
+            mc->VertexCount = mesh.VertexCount; mc->IndexCount = mesh.IndexCount; mc->Loaded = mesh.Loaded;
+            mc->HasAlbedoTex = mesh.HasAlbedoTex; mc->HasNormalTex = mesh.HasNormalTex; mc->HasSkin = mesh.HasSkin;
+            mc->PendingUpload = mesh.PendingUpload;
         }
     }
-    return true;
+    scene.Environment() = m_Environment;
+    scene.SetName(m_Name);
+    m_Valid = false;
 }
 
 } // namespace BGE

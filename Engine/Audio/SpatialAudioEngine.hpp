@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 #include <cstdint>
+#include <memory>
 
 namespace BGE {
 
@@ -34,17 +35,20 @@ public:
     float GetMasterVolume() const { return m_MasterVolume; }
     uint32_t GetActiveVoiceCount() const;
     bool IsInitialized() const { return m_Initialized; }
+    // False when no output device was found and the engine is running silently.
+    bool HasOutputDevice() const;
 
 private:
-    SpatialAudioEngine() = default;
-    ~SpatialAudioEngine() { Shutdown(); }
+    SpatialAudioEngine();
+    ~SpatialAudioEngine();
 
     bool m_Initialized = false;
     float m_MasterVolume = 1.0f;
     glm::vec3 m_ListenerPos{0.0f};
     glm::vec3 m_ListenerFwd{0.0f, 0.0f, -1.0f};
     glm::vec3 m_ListenerUp{0.0f, 1.0f, 0.0f};
-    void* m_EngineImpl = nullptr;
+    struct EngineState;
+    std::unique_ptr<EngineState> m_State;
 };
 
 } // namespace BGE

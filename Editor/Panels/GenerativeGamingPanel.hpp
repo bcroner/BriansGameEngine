@@ -5,11 +5,10 @@
 #include <thread>
 #include <atomic>
 #include <mutex>
-#include <cstdio>
+#include <chrono>
 #include <cstdlib>
-#include <ifaddrs.h>
-#include <arpa/inet.h>
-#include <net/if.h>
+#include "Net/LanAddress.hpp"
+#include "Net/LocalHttp.hpp"
 #include "AI/GenerativeGamingBridge.hpp"
 
 namespace BriansEngine::Editor {
@@ -17,7 +16,7 @@ namespace BriansEngine::Editor {
 class GenerativeGamingPanel {
 public:
     GenerativeGamingPanel() {
-        m_lanIp = DetectLocalLanIp();
+        m_lanIp = BGE::Net::DetectLanAddress();
         m_controllerUrl = "http://" + m_lanIp + ":8081/controller";
         m_tvUrl = "http://" + m_lanIp + ":8081/tv";
         m_running = true;
@@ -124,26 +123,6 @@ public:
     }
 
 private:
-    static std::string DetectLocalLanIp() {
-        struct ifaddrs* ifAddrStruct = nullptr;
-        std::string detected = "127.0.0.1";
-        if (getifaddrs(&ifAddrStruct) == 0) {
-            for (struct ifaddrs* ifa = ifAddrStruct; ifa != nullptr; ifa = ifa->ifa_next) {
-                if (!ifa->ifa_addr) continue;
-                if (ifa->ifa_addr->sa_family == AF_INET && !(ifa->ifa_flags & IFF_LOOPBACK)) {
-                    char addrBuf[INET_ADDRSTRLEN];
-                    void* tmpAddrPtr = &((struct sockaddr_in*)ifa->ifa_addr)->sin_addr;
-                    if (inet_ntop(AF_INET, tmpAddrPtr, addrBuf, INET_ADDRSTRLEN)) {
-                        detected = addrBuf;
-                        if (std::string(ifa->ifa_name).find("en") == 0) break;
-                    }
-                }
-            }
-            freeifaddrs(ifAddrStruct);
-        }
-        return detected;
-    }
-
     static float ExtractJsonFloat(const std::string& json, const std::string& key, float fallback) {
         size_t pos = json.find("\"" + key + "\":");
         if (pos == std::string::npos) return fallback;
@@ -153,26 +132,17 @@ private:
 
     void PollLoop() {
         while (m_running) {
-            FILE* pipe = popen("curl -s --max-time 1 http://127.0.0", "r");
-            if (pipe) {
-                char buffer[512];
-                std::string result;
-                while (fgets(buffer, sizeof(buffer), pipe) != nullptr) {
-                    result += buffer;
-                }
-                int rc = pclose(pipe);
-                if (rc == 0 && result.find("\"act\"") != std::string::npos) {
-                    std::lock_guard<std::mutex> lock(m_mutex);
-                    m_connected = true;
-                    m_act = static_cast<int>(ExtractJsonFloat(result, "act", 1.0f));
-                    m_tension = ExtractJsonFloat(result, "tension", 0.25f);
-                    m_stability = ExtractJsonFloat(result, "big_arc_stability", 0.85f);
-                    m_lambda = ExtractJsonFloat(result, "lambda", 0.35f);
-                    m_protagHp = ExtractJsonFloat(result, "protagonist_hp", 100.0f);
-                    m_antagHp = ExtractJsonFloat(result, "antagonist_hp", 100.0f);
-                } else {
-                    std::lock_guard<std::mutex> lock(m_mutex);
-                    m_connected = false;
+            const auto res = BGE::Net::Get("127.0.0.1", 8081, "/gaming/state", 1000);
+            {
+                std::lock_guard<std::mutex> lock(m_mutex);
+                m_connected = res.Ok() && res.Body.find("\"act\"") != std::string::npos;
+                if (m_connected) {
+                    m_act = static_cast<int>(ExtractJsonFloat(res.Body, "act", 1.0f));
+                    m_tension = ExtractJsonFloat(res.Body, "tension", 0.25f);
+                    m_stability = ExtractJsonFloat(res.Body, "big_arc_stability", 0.85f);
+                    m_lambda = ExtractJsonFloat(res.Body, "lambda", 0.35f);
+                    m_protagHp = ExtractJsonFloat(res.Body, "protagonist_hp", 100.0f);
+                    m_antagHp = ExtractJsonFloat(res.Body, "antagonist_hp", 100.0f);
                 }
             }
             for (int i = 0; i < 10 && m_running; ++i) {

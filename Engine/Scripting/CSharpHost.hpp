@@ -1,25 +1,35 @@
 #pragma once
 #include "../ECS/Scene.hpp"
+#include "../Gameplay/GameplayApi.hpp"
+#include <memory>
 #include <string>
 
 namespace BGE {
 
+// Hosts .NET (CoreCLR) through hostfxr and runs C# behaviours. A game assembly includes
+// Sandbox/CSharpScripts/BGE/Engine.cs, derives its classes from BGE.Behaviour, and builds with
+// EnableDynamicLoading so that <name>.runtimeconfig.json sits next to <name>.dll.
 class CSharpHost {
 public:
     explicit CSharpHost(Scene& scene);
+    CSharpHost(Scene& scene, GameplayApi& api);
     ~CSharpHost();
 
+    // Starts the runtime. Called automatically the first time an active C# script is updated.
     bool InitializeRuntime(const std::string& runtimeConfigJson);
     void Update(float deltaTime);
-    bool IsRuntimeReady() const { return m_Ready; }
-    const std::string& GetStatus() const { return m_Status; }
+    void OnTriggerEnter(entt::entity self, entt::entity other);
+    void OnEntityDestroyed(entt::entity e);
+    void Reset();
+    void InvokeStatic(const std::string& className, const std::string& method, int value);
+
+    bool IsRuntimeReady() const;
+    const std::string& GetStatus() const;
 
 private:
-    Scene& m_Scene;
-    void* m_HostFxrLib = nullptr;
-    void* m_LoadAssemblyFn = nullptr;
-    bool m_Ready = false;
-    std::string m_Status = "Idle";
+    struct Impl;
+    std::unique_ptr<GameplayApi> m_OwnedApi;
+    std::unique_ptr<Impl> m_Impl;
 };
 
 } // namespace BGE

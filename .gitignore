@@ -8,3 +8,15 @@ cmake-build-*/
 .idea/
 imgui.ini
 dist/
+build-web/
+ExportedGame/
+WebBuild/game/
+__pycache__/
+
+# C# build output
+bin/
+obj/
+Sandbox/**/Scripts/CSharp/*.dll
+Sandbox/**/Scripts/CSharp/*.pdb
+Sandbox/**/Scripts/CSharp/*.deps.json
+Sandbox/**/Scripts/CSharp/*.runtimeconfig.json

@@ -10,6 +10,18 @@
 #include <string_view>
 #include <thread>
 
+#ifndef BGE_POPEN
+    #ifdef _WIN32
+        #define BGE_POPEN(cmd, mode) _popen(cmd, mode)
+        #define BGE_PCLOSE(pipe) _pclose(pipe)
+        #define BGE_NULL_DEVICE "NUL"
+    #else
+        #define BGE_POPEN(cmd, mode) popen(cmd, mode)
+        #define BGE_PCLOSE(pipe) pclose(pipe)
+        #define BGE_NULL_DEVICE "/dev/null"
+    #endif
+#endif
+
 namespace brians_engine::narrative {
 
 struct NarrativeFrameState {
@@ -22,7 +34,7 @@ struct NarrativeFrameState {
 
 class NarrativeBridgeClient {
 public:
-    explicit NarrativeBridgeClient(std::string blueprint_url = "http://127.0.0")
+    explicit NarrativeBridgeClient(std::string blueprint_url = "http://127.0.0.1:8001/blueprint")
         : url_(std::move(blueprint_url)) {}
 
     ~NarrativeBridgeClient() { stop(); }
@@ -58,13 +70,13 @@ public:
     }
 
     bool poll_once() {
-        std::string cmd = "curl -fsS --max-time 1 \"" + url_ + "\" 2>/dev/null";
-        FILE* pipe = popen(cmd.c_str(), "r");
+        std::string cmd = "curl -fsS --max-time 1 \"" + url_ + "\" 2>" BGE_NULL_DEVICE;
+        FILE* pipe = BGE_POPEN(cmd.c_str(), "r");
         if (!pipe) return false;
         std::string out;
         char buf[512];
         while (std::fgets(buf, sizeof(buf), pipe) != nullptr) out += buf;
-        if (pclose(pipe) != 0 || out.empty()) return false;
+        if (BGE_PCLOSE(pipe) != 0 || out.empty()) return false;
         return ingest_json(out);
     }
 

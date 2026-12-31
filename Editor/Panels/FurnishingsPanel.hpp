@@ -46,10 +46,8 @@ public:
     }
 
     void OnImGuiRender(Scene& activeScene, ViewportRenderer& viewportRenderer) {
-        if (!initialSyncDone_) {
-            initialSyncDone_ = true;
-            syncToViewport(activeScene, viewportRenderer);
-        }
+        // Once a drag ends, store the room as .glb files so it survives saving, Play/Stop and export.
+        if (bakePending_ && !ImGui::IsAnyMouseDown()) bakeToFiles(activeScene);
 
         if (!ImGui::Begin("BriansFurnishings CAD")) {
             ImGui::End();
@@ -59,6 +57,8 @@ public:
         ImGui::Text("Parametric Interior CAD & MEP Dispatch");
         ImGui::Separator();
 
+        if (ImGui::Button(isPlaced(activeScene) ? "Refresh Room in Scene" : "Place Room in Scene")) syncToViewport(activeScene, viewportRenderer);
+        ImGui::SameLine();
         if (ImGui::Button("Reset Preset")) {
             pushUndo();
             if (room_) bf_room_destroy(room_);
@@ -272,6 +272,21 @@ private:
         }
     }
 
+    bool isPlaced(Scene& scene) const {
+        for (entt::entity e : matEntities_) if (e != entt::null && scene.Registry().valid(e)) return true;
+        return false;
+    }
+
+    void bakeToFiles(Scene& scene) {
+        bakePending_ = false;
+        for (int m = 0; m != 10; ++m) {
+            const entt::entity e = matEntities_[m];
+            if (!baked_[m].Valid || e == entt::null || !scene.Registry().valid(e)) continue;
+            const std::string path = "Sandbox/GeneratedAssets/Furnishings/" + scene.Registry().get<TagComponent>(e).Tag + ".glb";
+            if (SaveMeshAsGLB(baked_[m], path)) scene.Registry().get<MeshRendererComponent>(e).AssetPath = path;
+        }
+    }
+
     void syncToViewport(Scene& activeScene, ViewportRenderer& viewportRenderer) {
         if (!room_) return;
         layoutValid_ = (bf_room_validate_layout(room_) != 0);
@@ -320,7 +335,13 @@ private:
 
         for (int m = 0; m != 10; ++m) {
             MeshData& md = matBuckets[m];
-            if (md.Positions.empty()) continue;
+            baked_[m] = MeshData{};
+            if (md.Positions.empty()) {
+                // Nothing uses this material any more.
+                if (matEntities_[m] != entt::null) activeScene.DestroyEntity(matEntities_[m]);
+                matEntities_[m] = entt::null;
+                continue;
+            }
 
             md.Valid = true;
             if (matEntities_[m] == entt::null || !activeScene.Registry().valid(matEntities_[m])) {
@@ -336,6 +357,8 @@ private:
             mc.VertexCount = static_cast<uint32_t>(md.Positions.size() / 3);
             mc.IndexCount = static_cast<uint32_t>(md.Indices.size());
             viewportRenderer.UploadMeshForEntity(static_cast<uint32_t>(matEntities_[m]), md);
+            baked_[m] = std::move(md);
+            bakePending_ = true;
         }
 
         bf_room_free_mesh_buffers(room_);
@@ -353,7 +376,8 @@ private:
     int selectedIdx_ = -1;
     ImGuizmo::OPERATION gizmoOp_ = ImGuizmo::TRANSLATE;
     bool layoutValid_ = true;
-    bool initialSyncDone_ = false;
+    MeshData baked_[10];
+    bool bakePending_ = false;
     char bdbPath_[128] = "bge_interior_layout.bdb";
     char statusMsg_[128] = {0};
 };

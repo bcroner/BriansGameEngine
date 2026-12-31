@@ -56,7 +56,7 @@ inline void RenderViewportOverlays(
             float tHit = (0.5f - nearW.y) / rd.y;
             if (tHit > 0.0f) {
                 glm::vec3 hitPos = glm::vec3(nearW) + rd * tHit;
-                std::lock_guard<std::mutex> lock(scene.Mutex());
+                std::lock_guard lock(scene.Mutex());
                 auto& reg = scene.Registry();
                 if (selectedEntity != entt::null && reg.valid(selectedEntity) && reg.all_of<NavAgentComponent>(selectedEntity)) {
                     auto& nav = reg.get<NavAgentComponent>(selectedEntity);
@@ -74,7 +74,7 @@ inline void RenderViewportOverlays(
         }
     }
 
-    std::lock_guard<std::mutex> lock(scene.Mutex());
+    std::lock_guard lock(scene.Mutex());
     auto& reg = scene.Registry();
 
     auto navView = reg.view<TransformComponent, NavAgentComponent>();

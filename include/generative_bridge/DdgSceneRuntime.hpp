@@ -63,6 +63,30 @@ class DdgSceneRuntime {
 public:
     static constexpr uint32_t BDB_MAGIC = 0x31424442u;
     static constexpr uint16_t DDG_TYPE  = 0x0044u;
+    static constexpr uint16_t RAW_MESH_TYPE = 0x0001u;   // 20-byte header, absolute positions, triangle indices
+    static constexpr size_t   RAW_HEADER_BYTES = 20;
+
+    [[nodiscard]] static LoadedDdgMesh load_raw_mesh(const std::vector<uint8_t>& blob, const BdbDdgHeader& hdr) {
+        LoadedDdgMesh mesh;
+        mesh.vertices.resize(hdr.vertex_count);
+        mesh.faces.resize(hdr.face_count);
+        const size_t vertex_bytes = mesh.vertices.size() * sizeof(Vec3f);
+        std::memcpy(mesh.vertices.data(), blob.data() + RAW_HEADER_BYTES, vertex_bytes);
+        std::memcpy(mesh.faces.data(), blob.data() + RAW_HEADER_BYTES + vertex_bytes, mesh.faces.size() * sizeof(mesh.faces[0]));
+        drop_bad_faces(mesh);
+        if (!mesh.vertices.empty()) mesh.bbox_min = mesh.bbox_max = mesh.vertices[0];
+        for (const auto& v : mesh.vertices) {
+            mesh.bbox_min = {std::min(mesh.bbox_min.x, v.x), std::min(mesh.bbox_min.y, v.y), std::min(mesh.bbox_min.z, v.z)};
+            mesh.bbox_max = {std::max(mesh.bbox_max.x, v.x), std::max(mesh.bbox_max.y, v.y), std::max(mesh.bbox_max.z, v.z)};
+        }
+        mesh.mean_curvature.assign(mesh.vertices.size(), 0.0f);
+        return mesh;
+    }
+
+    static void drop_bad_faces(LoadedDdgMesh& mesh) {
+        const auto n = static_cast<uint32_t>(mesh.vertices.size());
+        std::erase_if(mesh.faces, [n](const auto& f) { return f[0] >= n || f[1] >= n || f[2] >= n; });
+    }
 
     [[nodiscard]] static LoadedDdgMesh load_from_bytes(const std::vector<uint8_t>& blob) {
         if (blob.size() < sizeof(BdbDdgHeader)) {
@@ -70,6 +94,12 @@ public:
         }
         BdbDdgHeader hdr{};
         std::memcpy(&hdr, blob.data(), sizeof(BdbDdgHeader));
+        // Counts come from the file, so check them against its size before allocating anything.
+        const bool raw = hdr.magic == BDB_MAGIC && hdr.stream_type == RAW_MESH_TYPE;
+        const uint64_t need = (raw ? RAW_HEADER_BYTES : sizeof(BdbDdgHeader)) + 12ull * hdr.vertex_count + 12ull * hdr.face_count
+                            + (raw ? 0ull : 12ull * hdr.edge_count);
+        if ((raw || hdr.stream_type == DDG_TYPE) && need > blob.size()) throw std::runtime_error("Truncated BDB1 data");
+        if (raw) return load_raw_mesh(blob, hdr);
         if (hdr.magic != BDB_MAGIC || hdr.stream_type != DDG_TYPE) {
             throw std::runtime_error("Invalid BDB1 DDG magic or stream_type");
         }
@@ -98,6 +128,7 @@ public:
         for (uint32_t i = 0; i < hdr.face_count; ++i) {
             read_pod(mesh.faces[i]);
         }
+        drop_bad_faces(mesh);
 
         mesh.cotan_edges.resize(hdr.edge_count);
         for (uint32_t i = 0; i < hdr.edge_count; ++i) {
@@ -108,38 +139,6 @@ public:
             mesh.atomic_numbers.resize(hdr.vertex_count);
             std::memcpy(mesh.atomic_numbers.data(), blob.data() + off, hdr.vertex_count);
             off += hdr.vertex_count;
-        }
-
-        // If BDB1 archive omits precomputed cotan edges (edge_count == 0), derive them on the fly from faces
-        if (mesh.cotan_edges.empty() && !mesh.faces.empty()) {
-            for (const auto& f : mesh.faces) {
-                const uint32_t ids[3] = {f[0], f[1], f[2]};
-                for (int k = 0; k < 3; ++k) {
-                    uint32_t u = ids[k], v = ids[(k + 1) % 3], w = ids[(k + 2) % 3];
-                    if (u >= hdr.vertex_count || v >= hdr.vertex_count || w >= hdr.vertex_count) continue;
-                    Vec3f e1 = mesh.vertices[u] - mesh.vertices[w];
-                    Vec3f e2 = mesh.vertices[v] - mesh.vertices[w];
-                    float area2 = std::max(1e-6f, length(cross(e1, e2)));
-                    float cot_w = std::max(0.0f, dot(e1, e2) / area2);
-                    mesh.cotan_edges.push_back(CotanEdge{u, v, 0.5f * cot_w});
-                }
-            }
-        }
-
-        // If BDB1 archive omits precomputed cotan edges (edge_count == 0), derive them on the fly from faces
-        if (mesh.cotan_edges.empty() && !mesh.faces.empty()) {
-            for (const auto& f : mesh.faces) {
-                const uint32_t ids[3] = {f[0], f[1], f[2]};
-                for (int k = 0; k < 3; ++k) {
-                    uint32_t u = ids[k], v = ids[(k + 1) % 3], w = ids[(k + 2) % 3];
-                    if (u >= hdr.vertex_count || v >= hdr.vertex_count || w >= hdr.vertex_count) continue;
-                    Vec3f e1 = mesh.vertices[u] - mesh.vertices[w];
-                    Vec3f e2 = mesh.vertices[v] - mesh.vertices[w];
-                    float area2 = std::max(1e-6f, length(cross(e1, e2)));
-                    float cot_w = std::max(0.0f, dot(e1, e2) / area2);
-                    mesh.cotan_edges.push_back(CotanEdge{u, v, 0.5f * cot_w});
-                }
-            }
         }
 
         // If BDB1 archive omits precomputed cotan edges (edge_count == 0), derive them on the fly from faces
