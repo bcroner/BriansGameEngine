@@ -231,6 +231,10 @@ if(BGE_BUILD_FURNISHINGS)
     if(TARGET BriansFurnishings AND TARGET BriansGameEditor)
         target_link_libraries(BriansGameEditor PRIVATE BriansFurnishings)
         target_compile_definitions(BriansGameEditor PRIVATE BGE_HAS_BRIANS_FURNISHINGS=1)
+        if(TARGET BriansFurnitureStudio)
+            target_link_libraries(BriansGameEditor PRIVATE BriansFurnitureStudio)
+            target_compile_definitions(BriansGameEditor PRIVATE BGE_HAS_FURNITURE_STUDIO=1)
+        endif()
         if(WIN32)
             add_custom_command(TARGET BriansGameEditor POST_BUILD
                 COMMAND ${CMAKE_COMMAND} -E copy_if_different

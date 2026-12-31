@@ -34,6 +34,11 @@
 * **C# (.NET CoreCLR `hostfxr`)**: Finds the installed .NET runtime and runs classes derived from `BGE.Behaviour`, with the same engine functions as Lua.
 * **Local AI Bridge & Prompt Bar (`cpp-httplib`)**: Embedded HTTP server (`127.0.0.1:8090`) and in-editor **AI Scene Generator** prompt bar (`/api/scene`, `/api/entity/spawn`, `/api/ai/prompt`, `/api/lua/exec`) for level building in plain English. The prompt bar is an offline command grammar, not a language model: it needs no API key, and it says so when it does not understand something.
 
+### Furniture Studio (`BriansFurnishings`)
+* Press **Furniture Studio** in the menu bar, or start with `BriansGameEditor --furniture`, for a full-window workspace that designs furniture from templates or from scratch.
+* **Use in game** puts a design in the open scene, or refreshes every copy after a change. Designs also go in the **Room Planner** panel, which checks collisions and walkways.
+* Built automatically from a `BriansFurnishings` folder beside this one, or fetched from GitHub. Turn it off with `-DBGE_BUILD_FURNISHINGS=OFF`.
+
 ### 5. Dockable Editor IDE & Multi-Target Export
 * **Dear ImGui (Docking) + ImGuizmo**: Interactive `Translate (W)`, `Rotate (E)`, and `Scale (R)` 3D viewport gizmos, right-click fly camera (`RMB + WASD`), **Scene Hierarchy**, **Inspector**, **Visual Asset Browser**, **Console**, and **Profiler & Frame Debugger** (live FPS graph, draw-call counter, and per-pass millisecond timings).
 * **Starter Game Template**: Includes a playable **Arena Wave Shooter** (`Sandbox/ArenaWaveShooter/`) with a Lua version (`arena_wave_shooter.bge.json`) and a C# version (`ArenaWaveShooter.bge.json`) of the same game, sounds, and `.prefab.json` blueprints.

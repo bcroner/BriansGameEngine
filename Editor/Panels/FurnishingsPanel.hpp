@@ -9,10 +9,13 @@
 #include "glm/glm.hpp"
 #include "glm/gtc/matrix_transform.hpp"
 #include "glm/gtc/type_ptr.hpp"
-#include "vector"
-#include "string"
-#include "stdio.h"
-#include "math.h"
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <functional>
+#include <string>
+#include <vector>
 
 namespace BGE {
 
@@ -35,6 +38,9 @@ struct EditorFurnishingItem {
 
 class FurnishingsPanel {
 public:
+    bool Visible = true;
+    std::function<void()> OpenStudio; // set when the Furniture Studio is built in
+
     FurnishingsPanel() {
         room_ = bf_room_create("BGE Interior Wing", roomDimsCm_[0], roomDimsCm_[1], roomDimsCm_[2]);
         loadDefaultKitchenBathPreset();
@@ -46,21 +52,22 @@ public:
     }
 
     void OnImGuiRender(Scene& activeScene, ViewportRenderer& viewportRenderer) {
-        // Once a drag ends, store the room as .glb files so it survives saving, Play/Stop and export.
-        if (bakePending_ && !ImGui::IsAnyMouseDown()) bakeToFiles(activeScene);
+        // Once a drag ends, store the room as a model file so it survives saving, Play/Stop and export.
+        if (bakePending_ && !ImGui::IsAnyMouseDown()) bakeToFile(activeScene);
 
-        if (!ImGui::Begin("BriansFurnishings CAD")) {
+        if (!Visible) return;
+        if (!ImGui::Begin("BriansFurnishings CAD", &Visible)) {
             ImGui::End();
             return;
         }
 
-        ImGui::Text("Parametric Interior CAD & MEP Dispatch");
+        ImGui::Text("Room Planner: Layout, Clearances & MEP Dispatch");
+        if (OpenStudio && ImGui::Button("Design a piece in the Furniture Studio", ImVec2(-1, 0))) OpenStudio();
         ImGui::Separator();
 
-        if (ImGui::Button(isPlaced(activeScene) ? "Refresh Room in Scene" : "Place Room in Scene")) syncToViewport(activeScene, viewportRenderer);
+        if (ImGui::Button(findRoom(activeScene) != entt::null ? "Refresh Room in Scene" : "Place Room in Scene")) syncToViewport(activeScene, viewportRenderer);
         ImGui::SameLine();
         if (ImGui::Button("Reset Preset")) {
-            pushUndo();
             if (room_) bf_room_destroy(room_);
             items_.clear();
             selectedIdx_ = -1;
@@ -74,17 +81,13 @@ public:
             undoStack_.pop_back();
             bf_room_restore_snapshot(room_, snap);
             bf_room_free_snapshot(snap);
-            if (!undoItemsStack_.empty()) {
-                items_ = std::move(undoItemsStack_.back());
-                undoItemsStack_.pop_back();
-            }
-            selectedIdx_ = -1;
+            readItemsFromRoom();
             syncToViewport(activeScene, viewportRenderer);
         }
         ImGui::SameLine();
         if (ImGui::Button("Save .bdb")) {
             if (bf_room_export_bdb(room_, bdbPath_, 1)) {
-                snprintf(statusMsg_, sizeof(statusMsg_), "Saved IGDC-compressed %s", bdbPath_);
+                snprintf(statusMsg_, sizeof(statusMsg_), "Saved %s", bdbPath_);
             }
         }
         ImGui::SameLine();
@@ -94,8 +97,10 @@ public:
                 pushUndo();
                 if (room_) bf_room_destroy(room_);
                 room_ = imported;
-                items_.clear();
-                selectedIdx_ = -1;
+                double w = 0, l = 0, c = 0;
+                bf_room_get_dimensions(room_, &w, &l, &c);
+                roomDimsCm_[0] = static_cast<float>(w); roomDimsCm_[1] = static_cast<float>(l); roomDimsCm_[2] = static_cast<float>(c);
+                readItemsFromRoom();
                 syncToViewport(activeScene, viewportRenderer);
                 snprintf(statusMsg_, sizeof(statusMsg_), "Loaded %s (%u entities)", bdbPath_, bf_room_get_entity_count(room_));
             } else {
@@ -145,13 +150,19 @@ public:
             if (ImGui::RadioButton("Gizmo Rotate", gizmoOp_ == ImGuizmo::ROTATE)) gizmoOp_ = ImGuizmo::ROTATE;
 
             bool changed = false;
-            if (ImGui::DragFloat3("Position (cm)", sel.posCm, 2.0f, 0.0f, 650.0f)) changed = true;
-            if (ImGui::DragFloat("Rotation (deg)", &sel.rotationDeg, 15.0f, 0.0f, 360.0f)) changed = true;
-            if (ImGui::DragFloat3("CAD Dims W/D/H (cm)", sel.dimsCm, 1.0f, 10.0f, 400.0f)) changed = true;
+            // One undo step per drag, taken before the value moves.
+            auto track = [&](bool edited) {
+                if (ImGui::IsItemActivated()) pushUndo();
+                changed |= edited;
+            };
+            float rotation = sel.rotationDeg;
+            track(ImGui::DragFloat3("Position (cm)", sel.posCm, 2.0f, 0.0f, 2000.0f));
+            track(ImGui::DragFloat("Rotation (deg)", &rotation, 1.0f, -360.0f, 360.0f));
+            track(ImGui::DragFloat3("CAD Dims W/D/H (cm)", sel.dimsCm, 1.0f, 1.0f, 600.0f));
 
             if (changed) {
-                bf_room_update_entity_transform(room_, sel.bfEntityId, sel.posCm[0], sel.posCm[1], sel.posCm[2], sel.rotationDeg);
-                bf_room_resize_entity(room_, sel.bfEntityId, sel.dimsCm[0], sel.dimsCm[1], sel.dimsCm[2]);
+                if (rotation != sel.rotationDeg) turnTo(sel, rotation);
+                pushItem(sel);
                 syncToViewport(activeScene, viewportRenderer);
             }
 
@@ -179,7 +190,8 @@ public:
         ImGui::Text("Dispatch Queue: BriansTrades=%d | Grab-a-Bot=%d | Hybrid=%d", tradesJobs, botJobs, hybridJobs);
 
         ImGui::TextColored(layoutValid_ ? ImVec4(0.3f, 0.9f, 0.4f, 1.0f) : ImVec4(1.0f, 0.4f, 0.3f, 1.0f),
-                           "%s", layoutValid_ ? "[OK] Spatial & Clearance Audit Passed" : "[WARN] Clearance / Boundary Overlap Detected");
+                           "%s", layoutValid_ ? "[OK] Everything fits, with room to walk" : "[WARN]");
+        if (!layoutValid_) { ImGui::SameLine(); ImGui::TextWrapped("%s", issue_); }
         if (statusMsg_[0] != '\0') {
             ImGui::TextWrapped("%s", statusMsg_);
         }
@@ -189,31 +201,116 @@ public:
 
     void RenderGizmoOverlay(const glm::mat4& viewMat, const glm::mat4& projMat,
                             Scene& activeScene, ViewportRenderer& viewportRenderer) {
-        if (!room_ || selectedIdx_ == -1 || static_cast<size_t>(selectedIdx_) == items_.size()) return;
+        if (!room_ || !Visible || findRoom(activeScene) == entt::null || selectedIdx_ == -1 || static_cast<size_t>(selectedIdx_) == items_.size()) return;
         EditorFurnishingItem& sel = items_[static_cast<size_t>(selectedIdx_)];
 
+        // The handle sits at the centre of the piece, which is also what it turns about.
+        float spanX = 0, spanZ = 0;
+        spans(sel, spanX, spanZ);
         glm::mat4 model(1.0f);
-        model = glm::translate(model, glm::vec3(sel.posCm[0] / 100.0f, sel.posCm[1] / 100.0f, sel.posCm[2] / 100.0f));
+        model = glm::translate(model, glm::vec3((sel.posCm[0] + spanX / 2) / 100.0f, sel.posCm[1] / 100.0f, (sel.posCm[2] + spanZ / 2) / 100.0f));
         model = glm::rotate(model, glm::radians(sel.rotationDeg), glm::vec3(0.0f, 1.0f, 0.0f));
 
-        if (ImGuizmo::Manipulate(glm::value_ptr(viewMat), glm::value_ptr(projMat),
-                                 gizmoOp_, ImGuizmo::WORLD, glm::value_ptr(model))) {
-            float tr[3]{}, rt[3]{}, sc[3]{};
-            ImGuizmo::DecomposeMatrixToComponents(glm::value_ptr(model), tr, rt, sc);
-            sel.posCm[0] = tr[0] * 100.0f;
-            sel.posCm[1] = tr[1] * 100.0f;
-            sel.posCm[2] = tr[2] * 100.0f;
-            sel.rotationDeg = rt[1];
-            bf_room_update_entity_transform(room_, sel.bfEntityId, sel.posCm[0], sel.posCm[1], sel.posCm[2], sel.rotationDeg);
+        ImGuizmo::PushID("BriansFurnishings");
+        const auto op = gizmoOp_ == ImGuizmo::ROTATE ? ImGuizmo::ROTATE_Y : gizmoOp_;
+        const bool moved = ImGuizmo::Manipulate(glm::value_ptr(viewMat), glm::value_ptr(projMat), op, ImGuizmo::WORLD, glm::value_ptr(model));
+        const bool using_ = ImGuizmo::IsUsing();
+        ImGuizmo::PopID();
+        if (using_ && !gizmoActive_) pushUndo();
+        gizmoActive_ = using_;
+        if (moved) {
+            sel.posCm[0] = model[3][0] * 100.0f - spanX / 2;
+            sel.posCm[1] = model[3][1] * 100.0f;
+            sel.posCm[2] = model[3][2] * 100.0f - spanZ / 2;
+            if (op == ImGuizmo::ROTATE_Y) turnTo(sel, glm::degrees(std::atan2(-model[0][2], model[0][0])));
+            pushItem(sel);
             syncToViewport(activeScene, viewportRenderer);
         }
+    }
+
+    // Puts a Furniture Studio design in the room, in the first free spot along the walls.
+    std::string PlaceDesign(const std::string& json, Scene& activeScene, ViewportRenderer& viewportRenderer) {
+        BF_DesignHandle design = bf_design_from_json(json.c_str());
+        if (!design || !room_) { bf_design_destroy(design); return ""; }
+        pushUndo();
+        double w = 0, d = 0, h = 0, roomW = 0, roomL = 0;
+        bf_design_get_size(design, &w, &d, &h);
+        bf_room_get_dimensions(room_, &roomW, &roomL, nullptr);
+        const int32_t id = bf_room_place_design(room_, design, 0, 0, 0, 0, BF_INSTALL_HYBRID, 0);
+        bf_design_destroy(design);
+        if (id < 0) return "";
+        const int before = [&] {
+            bf_room_update_entity_transform(room_, id, -1e5, 0, -1e5, 0);
+            return bf_room_audit_layout(room_, nullptr, 0) - 1; // it is only outside the room there
+        }();
+        double x = std::max(0.0, (roomW - w) / 2), z = std::max(0.0, (roomL - d) / 2);
+        bool found = false;
+        for (double tz = 0; !found && tz + d <= roomL; tz += 20)
+            for (double tx = 0; !found && tx + w <= roomW; tx += 20) {
+                bf_room_update_entity_transform(room_, id, tx, 0, tz, 0);
+                if (bf_room_audit_layout(room_, nullptr, 0) <= before) { x = tx; z = tz; found = true; }
+            }
+        bf_room_update_entity_transform(room_, id, x, 0, z, 0);
+        readItemsFromRoom();
+        selectedIdx_ = static_cast<int>(items_.size()) - 1;
+        Visible = true;
+        syncToViewport(activeScene, viewportRenderer);
+        return found ? "Placed in the room plan" : "Placed in the room plan, but it needs more space there";
     }
 
 private:
     void pushUndo() {
         if (!room_) return;
         undoStack_.push_back(bf_room_capture_snapshot(room_));
-        undoItemsStack_.push_back(items_);
+        if (undoStack_.size() > 100) {
+            bf_room_free_snapshot(undoStack_.front());
+            undoStack_.erase(undoStack_.begin());
+        }
+    }
+
+    static void spans(const EditorFurnishingItem& it, float& x, float& z) {
+        const bool sideways = std::lround(it.rotationDeg / 90.0f) % 2 != 0;
+        x = it.dimsCm[sideways ? 1 : 0];
+        z = it.dimsCm[sideways ? 0 : 1];
+    }
+
+    // Turns a piece about its centre; its stored corner moves to match.
+    static void turnTo(EditorFurnishingItem& it, float degrees) {
+        float x0, z0, x1, z1;
+        spans(it, x0, z0);
+        it.rotationDeg = degrees;
+        spans(it, x1, z1);
+        it.posCm[0] += (x0 - x1) / 2;
+        it.posCm[2] += (z0 - z1) / 2;
+    }
+
+    void pushItem(const EditorFurnishingItem& it) {
+        bf_room_update_entity_transform(room_, it.bfEntityId, it.posCm[0], it.posCm[1], it.posCm[2], it.rotationDeg);
+        bf_room_resize_entity(room_, it.bfEntityId, it.dimsCm[0], it.dimsCm[1], it.dimsCm[2]);
+    }
+
+    void readItemsFromRoom() {
+        items_.clear();
+        selectedIdx_ = -1;
+        BF_EntityInfo info;
+        for (uint32_t i = 0; bf_room_get_entity(room_, i, &info); ++i) {
+            EditorFurnishingItem item{};
+            item.bfEntityId = info.id;
+            item.sku = info.sku;
+            item.name = info.name;
+            item.category = info.category;
+            item.material = info.material;
+            item.installer = info.installer;
+            item.posCm[0] = static_cast<float>(info.x_cm); item.posCm[1] = static_cast<float>(info.y_cm); item.posCm[2] = static_cast<float>(info.z_cm);
+            item.dimsCm[0] = static_cast<float>(info.width_cm); item.dimsCm[1] = static_cast<float>(info.depth_cm); item.dimsCm[2] = static_cast<float>(info.height_cm);
+            item.rotationDeg = static_cast<float>(info.rotation_deg);
+            item.clearanceCm = static_cast<float>(info.clearance_cm);
+            item.requiresWater = info.requires_water != 0;
+            item.requiresDrain = info.requires_drain != 0;
+            item.voltage = info.voltage;
+            item.amperage = static_cast<float>(info.amperage);
+            items_.push_back(std::move(item));
+        }
     }
 
     void addItem(const char* sku, const char* name, BF_AssetCategory cat, BF_MaterialType mat,
@@ -254,132 +351,111 @@ private:
                 BF_INSTALL_GRAB_A_BOT, 220.0f, 0.0f, 210.0f, 280.0f, 110.0f, 91.5f, 0.0f, 90.0f, 0, 0, 0, 0.0f);
         for (BF_SnapshotHandle s : undoStack_) bf_room_free_snapshot(s);
         undoStack_.clear();
-        undoItemsStack_.clear();
     }
 
-    static void applyMaterialPbr(BF_MaterialType mat, MeshData& md) {
-        switch (mat) {
-            case BF_MAT_SOLID_WALNUT:     md.BaseColorFactor = {0.36f, 0.20f, 0.10f, 1.0f}; md.MetallicFactor = 0.0f; md.RoughnessFactor = 0.55f; break;
-            case BF_MAT_BRUSHED_ALUMINUM: md.BaseColorFactor = {0.77f, 0.79f, 0.82f, 1.0f}; md.MetallicFactor = 0.9f; md.RoughnessFactor = 0.30f; break;
-            case BF_MAT_VITREOUS_CHINA:   md.BaseColorFactor = {0.95f, 0.96f, 0.97f, 1.0f}; md.MetallicFactor = 0.0f; md.RoughnessFactor = 0.15f; break;
-            case BF_MAT_BRUSHED_BRASS:    md.BaseColorFactor = {0.83f, 0.68f, 0.32f, 1.0f}; md.MetallicFactor = 0.95f; md.RoughnessFactor = 0.28f; break;
-            case BF_MAT_STAINLESS_STEEL:  md.BaseColorFactor = {0.74f, 0.76f, 0.78f, 1.0f}; md.MetallicFactor = 0.95f; md.RoughnessFactor = 0.25f; break;
-            case BF_MAT_TEMPERED_GLASS:   md.BaseColorFactor = {0.75f, 0.88f, 0.92f, 0.6f}; md.MetallicFactor = 0.1f; md.RoughnessFactor = 0.08f; break;
-            case BF_MAT_CARBON_FIBER:     md.BaseColorFactor = {0.14f, 0.15f, 0.17f, 1.0f}; md.MetallicFactor = 0.2f; md.RoughnessFactor = 0.40f; break;
-            case BF_MAT_FLOOR:            md.BaseColorFactor = {0.28f, 0.29f, 0.31f, 1.0f}; md.MetallicFactor = 0.0f; md.RoughnessFactor = 0.75f; break;
-            case BF_MAT_WALL:             md.BaseColorFactor = {0.86f, 0.85f, 0.82f, 1.0f}; md.MetallicFactor = 0.0f; md.RoughnessFactor = 0.85f; break;
-            case BF_MAT_CHROME_HARDWARE:  md.BaseColorFactor = {0.88f, 0.90f, 0.92f, 1.0f}; md.MetallicFactor = 1.0f; md.RoughnessFactor = 0.12f; break;
-        }
+    static constexpr const char* kRoomFile = "Sandbox/GeneratedAssets/Furnishings/Room.glb";
+
+    // The room is one object in the scene. Look it up by its file as well, because Play/Stop and
+    // loading a scene give it a new id.
+    entt::entity findRoom(Scene& scene) {
+        auto& reg = scene.Registry();
+        if (roomEntity_ != entt::null && reg.valid(roomEntity_) && reg.all_of<MeshRendererComponent>(roomEntity_)) return roomEntity_;
+        roomEntity_ = entt::null;
+        for (auto e : reg.view<MeshRendererComponent>())
+            if (reg.get<MeshRendererComponent>(e).AssetPath == kRoomFile) roomEntity_ = e;
+        return roomEntity_;
     }
 
-    bool isPlaced(Scene& scene) const {
-        for (entt::entity e : matEntities_) if (e != entt::null && scene.Registry().valid(e)) return true;
-        return false;
-    }
-
-    void bakeToFiles(Scene& scene) {
+    void bakeToFile(Scene& scene) {
         bakePending_ = false;
-        for (int m = 0; m != 10; ++m) {
-            const entt::entity e = matEntities_[m];
-            if (!baked_[m].Valid || e == entt::null || !scene.Registry().valid(e)) continue;
-            const std::string path = "Sandbox/GeneratedAssets/Furnishings/" + scene.Registry().get<TagComponent>(e).Tag + ".glb";
-            if (SaveMeshAsGLB(baked_[m], path)) scene.Registry().get<MeshRendererComponent>(e).AssetPath = path;
+        const entt::entity e = findRoom(scene);
+        if (e == entt::null) return;
+        std::error_code ec;
+        std::filesystem::create_directories(std::filesystem::path(kRoomFile).parent_path(), ec);
+        if (bf_room_export_glb(room_, kRoomFile)) scene.Registry().get<MeshRendererComponent>(e).AssetPath = kRoomFile;
+        else snprintf(statusMsg_, sizeof(statusMsg_), "Could not write %s", kRoomFile);
+    }
+
+    static const EmbeddedTexture& materialTexture(BF_MaterialType mat) {
+        static std::vector<EmbeddedTexture> cache(BF_MAT_COUNT);
+        EmbeddedTexture& tex = cache[static_cast<size_t>(mat)];
+        if (!tex.Valid) {
+            constexpr int size = 256;
+            tex.Width = tex.Height = size;
+            tex.Channels = 4;
+            tex.Pixels.resize(size * size * 4);
+            tex.Valid = bf_material_render_texture(mat, size, tex.Pixels.data()) != 0;
         }
+        return tex;
     }
 
     void syncToViewport(Scene& activeScene, ViewportRenderer& viewportRenderer) {
         if (!room_) return;
-        layoutValid_ = (bf_room_validate_layout(room_) != 0);
+        layoutValid_ = (bf_room_audit_layout(room_, issue_, sizeof(issue_)) == 0);
 
-        if (!bf_room_build_mesh_buffers(room_)) return;
         BF_MeshBufferView view{};
-        if (!bf_room_get_mesh_buffers(room_, &view)) {
-            bf_room_free_mesh_buffers(room_);
-            return;
-        }
+        if (!bf_room_build_mesh_buffers(room_) || !bf_room_get_mesh_buffers(room_, &view)) return;
 
-        MeshData matBuckets[10]{};
-        for (int m = 0; m != 10; ++m) {
-            applyMaterialPbr(static_cast<BF_MaterialType>(m), matBuckets[m]);
-        }
-
-        for (uint32_t s = 0; s != view.submesh_count; ++s) {
-            const BF_SubMeshRange& sub = view.submeshes[s];
-            int mIdx = static_cast<int>(sub.material);
-            if (mIdx != 0 && signbit(static_cast<double>(mIdx))) mIdx = 0;
-            if (!signbit(static_cast<double>(mIdx) - 10.0)) mIdx = 0;
-
-            MeshData& dst = matBuckets[mIdx];
-            for (uint32_t k = 0; k != sub.index_count; ++k) {
-                uint32_t srcVertIdx = view.indices[sub.index_offset + k];
-                const BF_GpuVertex& gv = view.vertices[srcVertIdx];
-                uint32_t newVertIdx = static_cast<uint32_t>(dst.Positions.size() / 3);
-
-                dst.Positions.push_back(gv.px);
-                dst.Positions.push_back(gv.py);
-                dst.Positions.push_back(gv.pz);
-                dst.Normals.push_back(gv.nx);
-                dst.Normals.push_back(gv.ny);
-                dst.Normals.push_back(gv.nz);
-                dst.UVs.push_back(gv.u);
-                dst.UVs.push_back(gv.v);
-                dst.Indices.push_back(newVertIdx);
+        // One mesh, with a run of triangles per material
+        MeshData md;
+        for (int m = 0; m != BF_MAT_COUNT; ++m) {
+            const auto mat = static_cast<BF_MaterialType>(m);
+            BF_MaterialInfo info{};
+            bf_material_get_info(mat, &info);
+            const float repeat = 100.0f / info.tile_cm;
+            SubMeshData sub;
+            sub.IndexOffset = static_cast<uint32_t>(md.Indices.size());
+            for (uint32_t s = 0; s != view.submesh_count; ++s) {
+                const BF_SubMeshRange& range = view.submeshes[s];
+                if (range.material != mat) continue;
+                for (uint32_t k = 0; k != range.index_count; ++k) {
+                    const BF_GpuVertex& gv = view.vertices[view.indices[range.index_offset + k]];
+                    md.Indices.push_back(static_cast<uint32_t>(md.Positions.size() / 3));
+                    md.Positions.insert(md.Positions.end(), {gv.px, gv.py, gv.pz});
+                    md.Normals.insert(md.Normals.end(), {gv.nx, gv.ny, gv.nz});
+                    md.UVs.insert(md.UVs.end(), {gv.u * repeat, gv.v * repeat});
+                }
             }
+            sub.IndexCount = static_cast<uint32_t>(md.Indices.size()) - sub.IndexOffset;
+            if (sub.IndexCount == 0) continue;
+            sub.BaseColorFactor = {1.0f, 1.0f, 1.0f, info.opacity};
+            sub.MetallicFactor = info.metallic;
+            sub.RoughnessFactor = info.roughness;
+            sub.AlbedoTexture = materialTexture(mat);
+            md.SubMeshes.push_back(std::move(sub));
         }
-
-        const char* matEntityNames[10] = {
-            "BF_Mat_SolidWalnut", "BF_Mat_BrushedAluminum", "BF_Mat_VitreousChina",
-            "BF_Mat_BrushedBrass", "BF_Mat_StainlessSteel", "BF_Mat_TemperedGlass",
-            "BF_Mat_CarbonFiber", "BF_Mat_FloorSlab", "BF_Mat_Walls", "BF_Mat_ChromeHardware"
-        };
-
-        for (int m = 0; m != 10; ++m) {
-            MeshData& md = matBuckets[m];
-            baked_[m] = MeshData{};
-            if (md.Positions.empty()) {
-                // Nothing uses this material any more.
-                if (matEntities_[m] != entt::null) activeScene.DestroyEntity(matEntities_[m]);
-                matEntities_[m] = entt::null;
-                continue;
-            }
-
-            md.Valid = true;
-            if (matEntities_[m] == entt::null || !activeScene.Registry().valid(matEntities_[m])) {
-                matEntities_[m] = activeScene.CreateEntity(matEntityNames[m]);
-                activeScene.Registry().emplace<MeshRendererComponent>(matEntities_[m]);
-            }
-
-            auto& mc = activeScene.Registry().get<MeshRendererComponent>(matEntities_[m]);
-            mc.Loaded = true;
-            mc.BaseColor = md.BaseColorFactor;
-            mc.Metallic = md.MetallicFactor;
-            mc.Roughness = md.RoughnessFactor;
-            mc.VertexCount = static_cast<uint32_t>(md.Positions.size() / 3);
-            mc.IndexCount = static_cast<uint32_t>(md.Indices.size());
-            viewportRenderer.UploadMeshForEntity(static_cast<uint32_t>(matEntities_[m]), md);
-            baked_[m] = std::move(md);
-            bakePending_ = true;
-        }
-
         bf_room_free_mesh_buffers(room_);
+        md.Valid = !md.Positions.empty();
+
+        entt::entity e = findRoom(activeScene);
+        if (e == entt::null) {
+            e = roomEntity_ = activeScene.CreateEntity("Room");
+            activeScene.Registry().emplace<MeshRendererComponent>(e);
+            // Just above a scene's own floor, so the two never flicker through each other
+            activeScene.Registry().get<TransformComponent>(e).Position.y = 0.004f;
+        }
+        auto& mc = activeScene.Registry().get<MeshRendererComponent>(e);
+        mc.Loaded = true;
+        mc.BaseColor = {1.0f, 1.0f, 1.0f, 1.0f};
+        mc.VertexCount = static_cast<uint32_t>(md.Positions.size() / 3);
+        mc.IndexCount = static_cast<uint32_t>(md.Indices.size());
+        viewportRenderer.UploadMeshForEntity(static_cast<uint32_t>(e), md);
+        bakePending_ = true;
     }
 
     BF_RoomHandle room_ = nullptr;
     float roomDimsCm_[3] = {650.0f, 480.0f, 305.0f};
     std::vector<EditorFurnishingItem> items_;
     std::vector<BF_SnapshotHandle> undoStack_;
-    std::vector<std::vector<EditorFurnishingItem>> undoItemsStack_;
-    entt::entity matEntities_[10] = {
-        entt::null, entt::null, entt::null, entt::null, entt::null,
-        entt::null, entt::null, entt::null, entt::null, entt::null
-    };
+    entt::entity roomEntity_ = entt::null;
     int selectedIdx_ = -1;
     ImGuizmo::OPERATION gizmoOp_ = ImGuizmo::TRANSLATE;
     bool layoutValid_ = true;
-    MeshData baked_[10];
+    bool gizmoActive_ = false;
+    char issue_[192] = {0};
     bool bakePending_ = false;
     char bdbPath_[128] = "bge_interior_layout.bdb";
-    char statusMsg_[128] = {0};
+    char statusMsg_[192] = {0};
 };
 
 } // namespace BGE

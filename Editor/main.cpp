@@ -23,6 +23,9 @@
 #if defined(BGE_HAS_BRIANS_FURNISHINGS)
 #include "Panels/FurnishingsPanel.hpp"
 #endif
+#if defined(BGE_HAS_FURNITURE_STUDIO)
+#include "Tools/FurnitureStudioHost.hpp"
+#endif
 #include "Renderer/ViewportRenderer.hpp"
 #include "Scripting/AIBridgeServer.hpp"
 #include "Serialization/ComponentJson.hpp"
@@ -54,6 +57,8 @@ struct EditorOptions {
     std::string Screenshot;  // with Frames: saves the window and exits (used for automated checks)
     int Frames = 0;
     bool Play = false;
+    bool Furniture = false;  // open in the Furniture Studio
+    std::string Design;      // with a .bfd.json design
 };
 
 int RunEditor(GLFWwindow* window, const EditorOptions& options);
@@ -86,6 +91,8 @@ int main(int argc, char** argv) {
         if (a == "--frames" && i + 1 < argc) options.Frames = std::atoi(argv[++i]);
         else if (a == "--screenshot" && i + 1 < argc) options.Screenshot = argv[++i];
         else if (a == "--play") options.Play = true;
+        else if (a == "--furniture") options.Furniture = true;
+        else if (a.ends_with(".bfd.json")) { options.Furniture = true; options.Design = a; }
         else options.Scene = a;
     }
 
@@ -255,6 +262,21 @@ int RunEditor(GLFWwindow* window, const EditorOptions& options) {
     };
     if (!options.Scene.empty()) loadScene(options.Scene);
     if (options.Play) setPlaying(true);
+#if defined(BGE_HAS_FURNITURE_STUDIO)
+    BGE::FurnitureStudioHost furnitureStudio(activeScene, viewportRenderer, furnishingsPanel, selectedEntity);
+    // Stop first: Stop puts the scene back, which would undo anything the Studio adds.
+    auto openStudio = [&](const std::string& design) { setPlaying(false); furnitureStudio.Open(design); };
+    furnishingsPanel.OpenStudio = [&] { openStudio(""); };
+    if (options.Furniture) openStudio(options.Design);
+#endif
+    auto saveScreenshot = [&](int w, int h) {
+        if (options.Screenshot.empty()) return;
+        std::vector<unsigned char> px(static_cast<size_t>(w) * h * 3);
+        glPixelStorei(GL_PACK_ALIGNMENT, 1);
+        glReadPixels(0, 0, w, h, GL_RGB, GL_UNSIGNED_BYTE, px.data());
+        stbi_flip_vertically_on_write(1);
+        stbi_write_png(options.Screenshot.c_str(), w, h, 3, px.data(), w * 3);
+    };
 
     static bool showHierarchy = true;
     static bool showInspector = true;
@@ -276,6 +298,26 @@ int RunEditor(GLFWwindow* window, const EditorOptions& options) {
 
         // Held for the whole frame, so the AI bridge's web thread only edits the scene between frames.
         std::unique_lock frameLock(activeScene.Mutex());
+
+#if defined(BGE_HAS_FURNITURE_STUDIO)
+        // The Studio takes over the whole window, so the game view rests meanwhile.
+        if (furnitureStudio.IsOpen()) {
+            ImGui_ImplOpenGL3_NewFrame();
+            ImGui_ImplGlfw_NewFrame();
+            ImGui::NewFrame();
+            furnitureStudio.Draw();
+            ImGui::Render();
+            int w, h;
+            glfwGetFramebufferSize(window, &w, &h);
+            glViewport(0, 0, w, h);
+            glClear(GL_COLOR_BUFFER_BIT);
+            ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+            if (options.Frames > 0 && frame + 1 >= options.Frames) { saveScreenshot(w, h); break; }
+            frameLock.unlock();
+            glfwSwapBuffers(window);
+            continue;
+        }
+#endif
 
         const bool cinemaLive = g_cinema_sync.HasAsset();
         if (isPlaying) {
@@ -471,6 +513,9 @@ int RunEditor(GLFWwindow* window, const EditorOptions& options) {
                 toggleItem("Terrain & Post-FX", showTerrainPostFx);
                 toggleItem("Profiler & Frame Debugger", showProfiler);
                 toggleItem("Console", showConsole);
+#if defined(BGE_HAS_BRIANS_FURNISHINGS)
+                ImGui::MenuItem("Room Planner", nullptr, &furnishingsPanel.Visible);
+#endif
                 ImGui::Separator();
                 if (ImGui::MenuItem("Reset Layout")) resetLayout = true;
                 if (ImGui::MenuItem("Show All Windows")) {
@@ -487,6 +532,10 @@ int RunEditor(GLFWwindow* window, const EditorOptions& options) {
                 }
                 ImGui::EndMenu();
             }
+            ImGui::Separator();
+#if defined(BGE_HAS_FURNITURE_STUDIO)
+            if (ImGui::Button("Furniture Studio")) openStudio("");
+#endif
             ImGui::Separator();
             if (ImGui::RadioButton("Move (W)", gizmoOp == ImGuizmo::TRANSLATE)) gizmoOp = ImGuizmo::TRANSLATE;
             if (ImGui::RadioButton("Rotate (E)", gizmoOp == ImGuizmo::ROTATE)) gizmoOp = ImGuizmo::ROTATE;
@@ -792,6 +841,11 @@ int RunEditor(GLFWwindow* window, const EditorOptions& options) {
                 }
             }
         }
+#if defined(BGE_HAS_BRIANS_FURNISHINGS)
+        ImGuizmo::SetOrthographic(false); ImGuizmo::SetDrawlist();
+        ImGuizmo::SetRect(vpPos.x, vpPos.y, avail.x, avail.y);
+        furnishingsPanel.RenderGizmoOverlay(viewportRenderer.GetViewMatrix(), viewportRenderer.GetProjectionMatrix(), activeScene, viewportRenderer);
+#endif
             }
             ImGui::End();
         }
@@ -993,7 +1047,6 @@ int RunEditor(GLFWwindow* window, const EditorOptions& options) {
         BGE::SetupAndRenderAssetGenPanel(assetGenPanel, activeScene, viewportRenderer);
 #if defined(BGE_HAS_BRIANS_FURNISHINGS)
         furnishingsPanel.OnImGuiRender(activeScene, viewportRenderer);
-        furnishingsPanel.RenderGizmoOverlay(viewportRenderer.GetViewMatrix(), viewportRenderer.GetProjectionMatrix(), activeScene, viewportRenderer);
 #endif
 
         {
@@ -1029,13 +1082,7 @@ int RunEditor(GLFWwindow* window, const EditorOptions& options) {
         }
         frameLock.unlock();
         if (options.Frames > 0 && frame + 1 >= options.Frames) {
-            if (!options.Screenshot.empty()) {
-                std::vector<unsigned char> px(static_cast<size_t>(display_w) * display_h * 3);
-                glPixelStorei(GL_PACK_ALIGNMENT, 1);
-                glReadPixels(0, 0, display_w, display_h, GL_RGB, GL_UNSIGNED_BYTE, px.data());
-                stbi_flip_vertically_on_write(1);
-                stbi_write_png(options.Screenshot.c_str(), display_w, display_h, 3, px.data(), display_w * 3);
-            }
+            saveScreenshot(display_w, display_h);
             for (const auto& line : consoleLogs) std::cout << line << "\n";
             break;
         }
