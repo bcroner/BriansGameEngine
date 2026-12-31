@@ -67,6 +67,9 @@ set(HTTPLIB_USE_BROTLI_IF_AVAILABLE OFF CACHE INTERNAL "" FORCE)
 # Use the same C runtime as everything else on Windows.
 set(USE_STATIC_MSVC_RUNTIME_LIBRARY OFF CACHE INTERNAL "" FORCE)
 set(CPP_RTTI_ENABLED ON CACHE INTERNAL "" FORCE)
+# Jolt treats warnings as errors, including ones that come from newer Windows SDK headers.
+set(ENABLE_ALL_WARNINGS OFF CACHE INTERNAL "" FORCE)
+set(INTERPROCEDURAL_OPTIMIZATION OFF CACHE INTERNAL "" FORCE)
 
 FetchContent_MakeAvailable(glfw glm entt json imgui lua sol2 httplib tinygltf jolt)
 
