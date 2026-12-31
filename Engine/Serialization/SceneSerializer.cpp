@@ -16,6 +16,7 @@ bool SceneSerializer::SerializeToJSON(const std::string& filepath) {
 
     auto& reg = m_Scene.Registry();
     for (auto entity : reg.view<TagComponent>()) {
+        if (reg.all_of<EditorOnlyComponent>(entity)) continue;
         json entJson;
         if (reg.all_of<TagComponent>(entity)) {
             entJson["Tag"] = reg.get<TagComponent>(entity).Tag;

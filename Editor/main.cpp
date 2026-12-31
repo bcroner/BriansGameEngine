@@ -8,11 +8,15 @@
 #include "Panels/GenerativeCinemaPanel.hpp"
 #include "Editor/Panels/ProfilerPanel.hpp"
 #include "Editor/Panels/FurnishingsPanel.hpp"
+#ifdef BGE_HAS_FURNITURE_STUDIO
+#include "Editor/Tools/FurnitureStudioHost.hpp"
+#endif
 #include "Engine/Audio/SpatialAudioEngine.hpp"
 #include <chrono>
 #include "../Engine/Editor/ViewportOverlays.hpp"
 #include "../Engine/Editor/AssetGenIntegration.hpp"
 #include "imgui.h"
+#include "imgui_internal.h" // DockBuilder
 #include "imgui_impl_glfw.h"
 #include "imgui_impl_opengl3.h"
 #include "ImGuizmo.h"
@@ -43,7 +47,25 @@ namespace fs = std::filesystem;
 #include "generative_bridge/BriansCinemaAssetLoader.hpp"
 #include "generative_bridge/DdgSceneRuntime.hpp"
 
-int main() {
+static void BuildDefaultLayout(ImGuiID dockspace) {
+    ImGui::DockBuilderRemoveNode(dockspace);
+    ImGui::DockBuilderAddNode(dockspace, ImGuiDockNodeFlags_DockSpace);
+    ImGui::DockBuilderSetNodeSize(dockspace, ImGui::GetMainViewport()->WorkSize);
+    ImGuiID center = dockspace, left = 0, right = 0, bottom = 0, leftLower = 0;
+    ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, 0.17f, &left, &center);
+    ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, 0.30f, &right, &center);
+    ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, 0.27f, &bottom, &center);
+    ImGui::DockBuilderSplitNode(left, ImGuiDir_Down, 0.45f, &leftLower, &left);
+    ImGui::DockBuilderDockWindow("3D Viewport", center);
+    ImGui::DockBuilderDockWindow("Scene Hierarchy", left);
+    for (const char* name : {"BriansFurnishings CAD", "Terrain & Post-FX"}) ImGui::DockBuilderDockWindow(name, leftLower);
+    for (const char* name : {"Inspector", "Generative Cinema", "GenerativeGaming Telemetry", "AI 3D Asset Generator"}) ImGui::DockBuilderDockWindow(name, right);
+    for (const char* name : {"Asset Browser", "Console", "AI Scene Generator", "Profiler & Frame Debugger", "Profiler & Audio Debugger"}) ImGui::DockBuilderDockWindow(name, bottom);
+    ImGui::DockBuilderFinish(dockspace);
+}
+
+// BriansGameEditor --furniture [design.bfd.json] opens straight into the Furniture Studio.
+int main(int argc, char** argv) {
     BriansEngine::AI::GenerativeGamingBridge::Get().Start("http://127.0.0");
     BriansEngine::Editor::GenerativeGamingPanel generativeGamingPanel;
 
@@ -107,7 +129,7 @@ int main() {
 
     auto floorEnt = activeScene.CreateEntity("Ground_Floor");
     auto& floorTc = activeScene.Registry().get<BGE::TransformComponent>(floorEnt);
-    floorTc.Position = {0.0f, -0.5f, 0.0f}; floorTc.Scale = {12.0f, 1.0f, 12.0f};
+    floorTc.Position = {0.0f, -0.504f, 0.0f}; floorTc.Scale = {12.0f, 1.0f, 12.0f};
     auto& floorMc = activeScene.Registry().emplace<BGE::MeshRendererComponent>(floorEnt);
     floorMc.BaseColor = {0.28f, 0.30f, 0.34f, 1.0f};
     auto& floorRb = activeScene.Registry().emplace<BGE::RigidBodyComponent>(floorEnt);
@@ -135,6 +157,13 @@ int main() {
     fs::path assetDir = fs::current_path();
     ImGuizmo::OPERATION gizmoOp = ImGuizmo::TRANSLATE;
     bool isPlaying = false;
+#ifdef BGE_HAS_FURNITURE_STUDIO
+    BGE::FurnitureStudioHost furnitureStudio(activeScene, viewportRenderer, s_FurnishingsPanel, selectedEntity);
+    s_FurnishingsPanel.OpenStudio = [&] { furnitureStudio.Open(); };
+    if (argc > 1 && std::string_view(argv[1]) == "--furniture") furnitureStudio.Open(argc > 2 ? argv[2] : "");
+#else
+    (void)argc; (void)argv;
+#endif
     std::vector<std::string> consoleLogs = {
         "[BGE] Engine Initialized (C++20 / EnTT / PBR Shadows / Skybox / Jolt / Lua + C#)",
         "[C#] " + csharpHost.GetStatus(),
@@ -163,6 +192,24 @@ int main() {
             g_director_cam.Update(activeScene, live_asset, 0.016f);
             bge::ai::CinemaNpcEcsSystem::ApplyRemoteGccInput(activeScene, g_cinema_sync.GetLatestGccInput(), g_director_cam.GetFocalTargetRole());
         }
+#ifdef BGE_HAS_FURNITURE_STUDIO
+        // The Studio takes over the whole window, so the game view rests meanwhile.
+        if (furnitureStudio.IsOpen()) {
+            lastTime = glfwGetTime();
+            ImGui_ImplOpenGL3_NewFrame();
+            ImGui_ImplGlfw_NewFrame();
+            ImGui::NewFrame();
+            furnitureStudio.Draw();
+            ImGui::Render();
+            int studioW, studioH;
+            glfwGetFramebufferSize(window, &studioW, &studioH);
+            glViewport(0, 0, studioW, studioH);
+            glClear(GL_COLOR_BUFFER_BIT);
+            ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+            glfwSwapBuffers(window);
+            continue;
+        }
+#endif
         double now = glfwGetTime();
         float dt = static_cast<float>(now - lastTime);
         lastTime = now;
@@ -175,6 +222,14 @@ int main() {
             audioEngine.Update(activeScene, viewportRenderer.GetCameraPosition(), viewportRenderer.GetCameraForward());
         }
 
+        // Scenes loaded from disk name their meshes; hand those to the GPU once.
+        for (auto e : activeScene.Registry().view<BGE::MeshRendererComponent>()) {
+            auto& mc = activeScene.Registry().get<BGE::MeshRendererComponent>(e);
+            if (!mc.Loaded || mc.AssetPath.empty() || viewportRenderer.HasMeshForEntity(static_cast<uint32_t>(e))) continue;
+            auto mesh = BGE::GLBAssetLoader::LoadGLTFOrGLB(mc.AssetPath);
+            mc.Loaded = mesh.Valid;
+            viewportRenderer.UploadMeshForEntity(static_cast<uint32_t>(e), mesh);
+        }
         particleSystem.Update(activeScene, dt);
         viewportRenderer.Render(activeScene, dt, isPlaying, &terrainSystem, &particleSystem);
 
@@ -182,7 +237,20 @@ int main() {
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
         ImGuizmo::BeginFrame();
-        ImGui::DockSpaceOverViewport(0, ImGui::GetMainViewport());
+        const ImGuiID dockspace = ImGui::DockSpaceOverViewport(0, ImGui::GetMainViewport());
+        // First run, or a layout that was never arranged: give every panel a home.
+        static int layoutFrame = 0;
+        static bool layoutBuilt = false;
+        if (layoutBuilt && layoutFrame == 10)
+            for (const char* name : {"Asset Browser", "BriansFurnishings CAD", "Inspector", "3D Viewport"}) {
+                ImGui::SetWindowFocus(name);
+                if (ImGuiWindow* w = ImGui::FindWindowByName(name); w && w->DockNode && w->DockNode->TabBar)
+                    w->DockNode->TabBar->NextSelectedTabId = w->TabId;
+            }
+        if (++layoutFrame == 1) {
+            ImGuiDockNode* node = ImGui::DockBuilderGetNode(dockspace);
+            if (!node || (!node->IsSplitNode() && node->Windows.Size == 0 && !fs::exists("imgui.ini"))) { BuildDefaultLayout(dockspace); layoutBuilt = true; }
+        }
 
         if (ImGui::BeginMainMenuBar()) {
             if (ImGui::BeginMenu("File")) {
@@ -333,6 +401,7 @@ int main() {
                 toggleItem("Terrain & Post-FX", showTerrainPostFx);
                 toggleItem("Profiler & Frame Debugger", showProfiler);
                 toggleItem("Console", showConsole);
+                ImGui::MenuItem("Room Planner", nullptr, &s_FurnishingsPanel.Visible);
                 ImGui::Separator();
                 if (ImGui::MenuItem("Show All Windows")) {
                     showHierarchy = showInspector = showViewport = showAssetBrowser = true;
@@ -349,6 +418,10 @@ int main() {
                 ImGui::EndMenu();
             }
             ImGui::Separator();
+#ifdef BGE_HAS_FURNITURE_STUDIO
+            if (ImGui::Button("Furniture Studio")) furnitureStudio.Open();
+            ImGui::Separator();
+#endif
             if (ImGui::RadioButton("Move (W)", gizmoOp == ImGuizmo::TRANSLATE)) gizmoOp = ImGuizmo::TRANSLATE;
             if (ImGui::RadioButton("Rotate (E)", gizmoOp == ImGuizmo::ROTATE)) gizmoOp = ImGuizmo::ROTATE;
             if (ImGui::RadioButton("Scale (R)", gizmoOp == ImGuizmo::SCALE)) gizmoOp = ImGuizmo::SCALE;
@@ -639,6 +712,9 @@ int main() {
                 }
             }
         }
+        ImGuizmo::SetOrthographic(false); ImGuizmo::SetDrawlist();
+        ImGuizmo::SetRect(vpPos.x, vpPos.y, avail.x, avail.y);
+        s_FurnishingsPanel.RenderGizmoOverlay(viewportRenderer.GetViewMatrix(), viewportRenderer.GetProjectionMatrix(), activeScene, viewportRenderer);
             }
             ImGui::End();
         }
@@ -819,7 +895,6 @@ int main() {
             static BGE::AssetGenPanel s_AssetGenPanel;
     BGE::SetupAndRenderAssetGenPanel(s_AssetGenPanel, activeScene, viewportRenderer);
     s_FurnishingsPanel.OnImGuiRender(activeScene, viewportRenderer);
-    s_FurnishingsPanel.RenderGizmoOverlay(viewportRenderer.GetViewMatrix(), viewportRenderer.GetProjectionMatrix(), activeScene, viewportRenderer);
     
         {
             auto now = std::chrono::high_resolution_clock::now();

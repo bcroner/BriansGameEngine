@@ -9,6 +9,9 @@ namespace BGE {
 
 struct TagComponent { std::string Tag = "Entity"; };
 
+// Built by an editor panel each session, so it is not written to scene files.
+struct EditorOnlyComponent {};
+
 struct TransformComponent {
     glm::vec3 Position{0.0f, 0.0f, 0.0f};
     glm::vec3 Rotation{0.0f, 0.0f, 0.0f};

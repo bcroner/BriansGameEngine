@@ -1,6 +1,6 @@
 #include "ViewportRenderer.hpp"
 #include "../ECS/Components.hpp"
-#include <OpenGL/gl3.h>
+#include "GLHeaders.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include <algorithm>
@@ -238,6 +238,16 @@ glm::mat4 ViewportRenderer::GetProjectionMatrix() const { return glm::perspectiv
 
 void ViewportRenderer::UploadMeshForEntity(uint32_t entityKey, const MeshData& data) {
     if (!data.Valid) return;
+    // Panels re-upload while something is being dragged, so free what this replaces.
+    if (auto old = m_EntityMeshes.find(entityKey); old != m_EntityMeshes.end()) {
+        GPUMesh& o = old->second;
+        glDeleteVertexArrays(1, &o.vao);
+        const uint32_t buffers[] = {o.vboPos, o.vboNorm, o.vboUV, o.vboJoints, o.vboWeights, o.ebo};
+        glDeleteBuffers(6, buffers);
+        const uint32_t textures[] = {o.albedoTex, o.normalTex};
+        glDeleteTextures(2, textures);
+        for (const auto& part : o.parts) glDeleteTextures(1, &part.albedoTex);
+    }
     GPUMesh gm; glGenVertexArrays(1, &gm.vao);
     glGenBuffers(1, &gm.vboPos); glGenBuffers(1, &gm.vboNorm); glGenBuffers(1, &gm.vboUV);
     glGenBuffers(1, &gm.vboJoints); glGenBuffers(1, &gm.vboWeights); glGenBuffers(1, &gm.ebo);
@@ -268,6 +278,8 @@ void ViewportRenderer::UploadMeshForEntity(uint32_t entityKey, const MeshData& d
     gm.indexCount = static_cast<uint32_t>(data.Indices.size());
     gm.albedoTex = CreateGLTexture(data.AlbedoTexture); gm.normalTex = CreateGLTexture(data.NormalTexture);
     gm.hasAlbedo = (gm.albedoTex != 0); gm.hasNormal = (gm.normalTex != 0); gm.skeleton = data.Skeleton;
+    for (const auto& s : data.SubMeshes)
+        gm.parts.push_back({s.IndexOffset, s.IndexCount, CreateGLTexture(s.AlbedoTexture), s.BaseColorFactor, s.MetallicFactor, s.RoughnessFactor});
     m_EntityMeshes[entityKey] = std::move(gm);
 }
 
@@ -300,7 +312,10 @@ void ViewportRenderer::Render(Scene& scene, float deltaTime, bool isPlaying, Ter
 
     if (m_TerrainIndexCount > 0) {
         glUseProgram(m_TerrainShader); glUniformMatrix4fv(glGetUniformLocation(m_TerrainShader, "uVP"), 1, GL_FALSE, glm::value_ptr(vp));
+        // Floors usually lie exactly on flat terrain; push it back so it never flickers through them.
+        glEnable(GL_POLYGON_OFFSET_FILL); glPolygonOffset(1.0f, 4.0f);
         glBindVertexArray(m_TerrainVAO); glDrawElements(GL_TRIANGLES, m_TerrainIndexCount, GL_UNSIGNED_INT, nullptr); m_Stats.DrawCalls++;
+        glDisable(GL_POLYGON_OFFSET_FILL);
     }
     if (m_FoliageInstanceCount > 0) {
         glUseProgram(m_FoliageShader); glUniformMatrix4fv(glGetUniformLocation(m_FoliageShader, "uVP"), 1, GL_FALSE, glm::value_ptr(vp));
@@ -367,7 +382,27 @@ void ViewportRenderer::Render(Scene& scene, float deltaTime, bool isPlaying, Ter
         glUniform1i(glGetUniformLocation(m_Shader, "uHasAlbedo"), gm.hasAlbedo ? 1 : 0); glUniform1i(glGetUniformLocation(m_Shader, "uHasNormal"), gm.hasNormal ? 1 : 0);
         if (gm.hasAlbedo) { glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, gm.albedoTex); glUniform1i(glGetUniformLocation(m_Shader, "uAlbedoMap"), 0); }
         if (gm.hasNormal) { glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, gm.normalTex); glUniform1i(glGetUniformLocation(m_Shader, "uNormalMap"), 1); }
+        if (!gm.parts.empty()) {
+            // One mesh, several materials: each part brings its own finish, tinted by the entity's colour.
+            glBindVertexArray(gm.vao);
+            glUniform1i(glGetUniformLocation(m_Shader, "uAlbedoMap"), 0);
+            for (int pass = 0; pass < 2; ++pass) for (const auto& part : gm.parts) {
+                glm::vec4 color = part.color * mc.BaseColor;
+                if ((color.a < 0.99f) != (pass == 1)) continue;
+                if (pass == 1) { glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); }
+                glUniform4fv(glGetUniformLocation(m_Shader, "uColor"), 1, glm::value_ptr(color));
+                glUniform1f(glGetUniformLocation(m_Shader, "uMetallic"), part.metallic); glUniform1f(glGetUniformLocation(m_Shader, "uRoughness"), part.roughness);
+                glUniform1i(glGetUniformLocation(m_Shader, "uHasAlbedo"), part.albedoTex ? 1 : 0);
+                glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, part.albedoTex);
+                glDrawElements(GL_TRIANGLES, part.indexCount, GL_UNSIGNED_INT, reinterpret_cast<const void*>(static_cast<uintptr_t>(part.indexOffset) * sizeof(uint32_t)));
+                m_Stats.DrawCalls++;
+            }
+            glDisable(GL_BLEND);
+            continue;
+        }
+        if (mc.BaseColor.a < 0.99f) { glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); }
         glBindVertexArray(gm.vao); glDrawElements(GL_TRIANGLES, gm.indexCount, GL_UNSIGNED_INT, nullptr); m_Stats.DrawCalls++;
+        glDisable(GL_BLEND);
     }
     auto t2 = Clock::now();
     m_Stats.PBRPassMs = std::chrono::duration<float, std::milli>(t2 - t1).count();

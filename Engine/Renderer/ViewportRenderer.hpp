@@ -38,6 +38,7 @@ public:
                       bool forward, bool back, bool left, bool right, bool up, bool down);
     void Render(Scene& scene, float deltaTime = 0.0f, bool isPlaying = false, TerrainSystem* terrain = nullptr, ParticleSystem* particles = nullptr);
     void UploadMeshForEntity(uint32_t entityKey, const MeshData& data);
+    bool HasMeshForEntity(uint32_t entityKey) const { return m_EntityMeshes.contains(entityKey); }
     const SkeletonData* GetEntitySkeleton(uint32_t entityKey) const { auto it = m_EntityMeshes.find(entityKey); return (it != m_EntityMeshes.end() && it->second.skeleton.HasSkin) ? &it->second.skeleton : nullptr; }
 
     PostProcessSettings& PostProcess() { return m_PostSettings; }
@@ -64,6 +65,8 @@ private:
         uint32_t indexCount = 0, albedoTex = 0, normalTex = 0;
         bool hasAlbedo = false, hasNormal = false;
         SkeletonData skeleton;
+        struct Part { uint32_t indexOffset, indexCount, albedoTex; glm::vec4 color; float metallic, roughness; };
+        std::vector<Part> parts;
     };
 
     uint32_t CreateGLTexture(const EmbeddedTexture& tex);

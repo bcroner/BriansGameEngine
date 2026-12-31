@@ -41,6 +41,14 @@ set(BUILD_SHARED_LIBS OFF CACHE INTERNAL "" FORCE)
 
 FetchContent_MakeAvailable(glfw glm entt json imgui lua sol2 httplib tinygltf jolt)
 
+# ImGuizmo is a pinned submodule; fetch the same commit when it was not checked out.
+set(IMGUIZMO_DIR "${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/ImGuizmo")
+if(NOT EXISTS "${IMGUIZMO_DIR}/src/ImGuizmo.cpp")
+    FetchContent_Declare(imguizmo GIT_REPOSITORY "https://github.com/CedricGuillemet/ImGuizmo.git" GIT_TAG 5b473bc30438dc128520b90b688745bca85c4a91 SOURCE_SUBDIR none)
+    FetchContent_MakeAvailable(imguizmo)
+    set(IMGUIZMO_DIR "${imguizmo_SOURCE_DIR}")
+endif()
+
 add_library(imgui_lib STATIC
     ${imgui_SOURCE_DIR}/imgui.cpp
     ${imgui_SOURCE_DIR}/imgui_demo.cpp
@@ -49,9 +57,9 @@ add_library(imgui_lib STATIC
     ${imgui_SOURCE_DIR}/imgui_widgets.cpp
     ${imgui_SOURCE_DIR}/backends/imgui_impl_glfw.cpp
     ${imgui_SOURCE_DIR}/backends/imgui_impl_opengl3.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/ImGuizmo/src/ImGuizmo.cpp
+    ${IMGUIZMO_DIR}/src/ImGuizmo.cpp
 )
-target_include_directories(imgui_lib PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends ${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/ImGuizmo/src)
+target_include_directories(imgui_lib PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends ${IMGUIZMO_DIR}/src)
 target_link_libraries(imgui_lib PUBLIC glfw)
 
 if(APPLE)
@@ -91,6 +99,8 @@ target_link_libraries(BriansEngineCore PUBLIC
 if(APPLE)
     target_link_libraries(BriansEngineCore PUBLIC ${OPENGL_LIBRARY})
     target_compile_definitions(BriansEngineCore PUBLIC GL_SILENCE_DEPRECATION)
+else()
+    target_link_libraries(BriansEngineCore PUBLIC OpenGL::GL ${CMAKE_DL_LIBS})
 endif()
 
 include_directories(include)
@@ -182,6 +192,10 @@ if(BGE_BUILD_FURNISHINGS)
     if(TARGET BriansFurnishings AND TARGET BriansGameEditor)
         target_link_libraries(BriansGameEditor PRIVATE BriansFurnishings)
         target_compile_definitions(BriansGameEditor PRIVATE BGE_HAS_BRIANS_FURNISHINGS=1)
+        if(TARGET BriansFurnitureStudio)
+            target_link_libraries(BriansGameEditor PRIVATE BriansFurnitureStudio)
+            target_compile_definitions(BriansGameEditor PRIVATE BGE_HAS_FURNITURE_STUDIO=1)
+        endif()
         if(WIN32)
             add_custom_command(TARGET BriansGameEditor POST_BUILD
                 COMMAND ${CMAKE_COMMAND} -E copy_if_different

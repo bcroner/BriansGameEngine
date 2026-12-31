@@ -171,6 +171,62 @@ static EmbeddedTexture ExtractImage(const tinygltf::Model& model, int texIndex) 
     return out;
 }
 
+// Merges every primitive of a static mesh, keeping one sub-mesh per material.
+static MeshData LoadMultiMaterialMesh(const tinygltf::Model& model) {
+    MeshData out;
+    auto bytes = [&](const tinygltf::Accessor& acc) {
+        const auto& bv = model.bufferViews[acc.bufferView];
+        return &model.buffers[bv.buffer].data[bv.byteOffset + acc.byteOffset];
+    };
+    for (const auto& prim : model.meshes[0].primitives) {
+        if (!prim.attributes.contains("POSITION")) continue;
+        const uint32_t base = static_cast<uint32_t>(out.Positions.size() / 3);
+        const size_t count = model.accessors[prim.attributes.at("POSITION")].count;
+        auto append = [&](const char* name, std::vector<float>& to, size_t width) {
+            auto it = prim.attributes.find(name);
+            if (it == prim.attributes.end()) { to.resize(to.size() + count * width, 0.0f); return; }
+            const auto& acc = model.accessors[it->second];
+            const uint8_t* from = bytes(acc);
+            const size_t stride = acc.ByteStride(model.bufferViews[acc.bufferView]);
+            for (size_t i = 0; i < count; ++i) {
+                const float* f = reinterpret_cast<const float*>(from + i * stride);
+                to.insert(to.end(), f, f + width);
+            }
+        };
+        append("POSITION", out.Positions, 3);
+        append("NORMAL", out.Normals, 3);
+        append("TEXCOORD_0", out.UVs, 2);
+
+        SubMeshData sub;
+        sub.IndexOffset = static_cast<uint32_t>(out.Indices.size());
+        if (prim.indices >= 0) {
+            const auto& acc = model.accessors[prim.indices];
+            const uint8_t* raw = bytes(acc);
+            for (size_t i = 0; i < acc.count; ++i) {
+                uint32_t index = 0;
+                if (acc.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE) index = raw[i];
+                else if (acc.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT) index = reinterpret_cast<const uint16_t*>(raw)[i];
+                else index = reinterpret_cast<const uint32_t*>(raw)[i];
+                out.Indices.push_back(base + index);
+            }
+        } else {
+            for (uint32_t i = 0; i < count; ++i) out.Indices.push_back(base + i);
+        }
+        sub.IndexCount = static_cast<uint32_t>(out.Indices.size()) - sub.IndexOffset;
+        if (prim.material >= 0 && prim.material < static_cast<int>(model.materials.size())) {
+            const auto& pbr = model.materials[prim.material].pbrMetallicRoughness;
+            if (pbr.baseColorFactor.size() == 4)
+                sub.BaseColorFactor = {pbr.baseColorFactor[0], pbr.baseColorFactor[1], pbr.baseColorFactor[2], pbr.baseColorFactor[3]};
+            sub.MetallicFactor = static_cast<float>(pbr.metallicFactor);
+            sub.RoughnessFactor = static_cast<float>(pbr.roughnessFactor);
+            sub.AlbedoTexture = ExtractImage(model, pbr.baseColorTexture.index);
+        }
+        out.SubMeshes.push_back(std::move(sub));
+    }
+    out.Valid = !out.Positions.empty();
+    return out;
+}
+
 MeshData GLBAssetLoader::LoadGLTFOrGLB(const std::string& filepath) {
     MeshData result;
     tinygltf::Model model; tinygltf::TinyGLTF loader; std::string err, warn;
@@ -178,6 +234,9 @@ MeshData GLBAssetLoader::LoadGLTFOrGLB(const std::string& filepath) {
     bool ret = isBin ? loader.LoadBinaryFromFile(&model, &err, &warn, filepath)
                      : loader.LoadASCIIFromFile(&model, &err, &warn, filepath);
     if (!ret || model.meshes.empty()) return result;
+
+    if (model.meshes[0].primitives.empty()) return result;
+    if (model.meshes[0].primitives.size() > 1 && model.skins.empty()) return LoadMultiMaterialMesh(model);
 
     const auto& prim = model.meshes[0].primitives[0];
     if (prim.attributes.contains("POSITION")) {

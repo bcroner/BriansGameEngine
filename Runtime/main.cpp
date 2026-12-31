@@ -3,8 +3,7 @@
 #include "../Engine/Cinema/ViewportFrameStreamer.hpp"
 #include "../Engine/AI/CinemaNpcEcsSystem.hpp"
 #include "../Engine/Cinema/CinemaLiveSync.hpp"
-#define GL_SILENCE_DEPRECATION
-#include <OpenGL/gl3.h>
+#include "../Engine/Renderer/GLHeaders.hpp"
 #include <GLFW/glfw3.h>
 #include <iostream>
 #include "ECS/Scene.hpp"

@@ -45,6 +45,15 @@ struct SkeletonData {
     std::vector<glm::mat4> EvaluateBoneMatrices(float timeSec, int clipIndex = 0, int prevClipIndex = -1, float prevTimeSec = 0.0f, float blendAlpha = 1.0f) const;
 };
 
+// A run of a mesh's indices with a material of its own.
+struct SubMeshData {
+    uint32_t IndexOffset = 0, IndexCount = 0;
+    glm::vec4 BaseColorFactor{1.0f};
+    float MetallicFactor = 0.2f;
+    float RoughnessFactor = 0.5f;
+    EmbeddedTexture AlbedoTexture;
+};
+
 struct MeshData {
     std::vector<float> Positions;
     std::vector<float> Normals;
@@ -58,6 +67,7 @@ struct MeshData {
     EmbeddedTexture AlbedoTexture;
     EmbeddedTexture NormalTexture;
     SkeletonData Skeleton;
+    std::vector<SubMeshData> SubMeshes; // empty when the whole mesh shares one material
     bool Valid = false;
 };
 

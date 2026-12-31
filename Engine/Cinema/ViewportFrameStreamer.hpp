@@ -11,11 +11,7 @@
 #include <unistd.h>
 #include <vector>
 
-#if defined(__APPLE__)
-#include <OpenGL/gl3.h>
-#else
-#include <GL/gl.h>
-#endif
+#include "../Renderer/GLHeaders.hpp"
 
 namespace bge::cinema {
 
