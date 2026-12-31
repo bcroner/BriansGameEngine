@@ -1,54 +1,37 @@
--- SeekerDrone AI behavior with GenerativeGamingBridge Narrative Telemetry
-local speed = 4.6
-local hoverTime = 0.0
-local hp = 2
+-- Seeker drone: flies at the hero, takes two hits.
+local SPEED = 4.6
+local hoverTime, hp = 0.0, 2
 
 function OnStart(entity)
     hoverTime = math.random() * 6.28
-    if PlayAnimation then
-        PlayAnimation(entity, "HoverIdle", 0.2)
-    end
+    PlayAnimation(entity, "HoverIdle", 0.2)
 end
 
 function OnUpdate(entity, dt)
     hoverTime = hoverTime + dt * 4.0
     local player = FindEntityByTag("Player")
-    if not player then return end
-
-    local myPos = GetPosition(entity)
-    local targetPos = GetPosition(player)
-
-    local dx = targetPos.x - myPos.x
-    local dz = targetPos.z - myPos.z
+    if not player then
+        SetLinearVelocity(entity, 0.0, 0.0, 0.0)
+        return
+    end
+    local me, target = GetPosition(entity), GetPosition(player)
+    local dx, dz = target.x - me.x, target.z - me.z
     local dist = math.sqrt(dx * dx + dz * dz)
-
     if dist > 0.1 then
-        local vx = (dx / dist) * speed
-        local vz = (dz / dist) * speed
-        local vy = math.sin(hoverTime) * 1.4
-        SetLinearVelocity(entity, vx, vy, vz)
+        SetForward(entity, dx, 0.0, dz)
+        SetLinearVelocity(entity, dx / dist * SPEED, math.sin(hoverTime) * 0.8, dz / dist * SPEED)
     end
 end
 
 function OnTriggerEnter(entity, other)
-    local tag = GetTag(other)
-    if tag == "Projectile" then
-        hp = hp - 1
-        DestroyEntity(other)
-        if EmitNarrativeEvent then
-            EmitNarrativeEvent("COMBAT_HIT", "protagonist", "antagonist", 0.18)
-        end
-        if hp <= 0 then
-            SpawnParticles("Sparks", GetPosition(entity), 24)
-            NotifyCSharp("ArenaWaveShooter.WaveDirector", "RegisterKill", 100)
-            if EmitNarrativeEvent then
-                EmitNarrativeEvent("VICTORY", "protagonist", "antagonist", 0.30)
-            end
-            DestroyEntity(entity)
-        end
-    elseif tag == "Player" then
-        if EmitNarrativeEvent then
-            EmitNarrativeEvent("AXIOM_VIOLATION", "antagonist", "protagonist", 0.35)
-        end
-    end
+    if GetTag(other) ~= "Projectile" then return end
+    DestroyEntity(other)
+    hp = hp - 1
+    EmitNarrativeEvent("COMBAT_HIT", "protagonist", "antagonist", 0.18)
+    SpawnParticles("Sparks", GetPosition(entity), hp > 0 and 8 or 24)
+    if hp > 0 then return end
+    PlaySound("Sandbox/ArenaWaveShooter/Audio/explode.wav", GetPosition(entity), 0.8)
+    NotifyCSharp("ArenaWaveShooter.WaveDirector", "RegisterKill", 100)
+    EmitNarrativeEvent("VICTORY", "protagonist", "antagonist", 0.30)
+    DestroyEntity(entity)
 end

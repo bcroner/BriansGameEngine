@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../Net/LocalHttp.hpp"
+
 #include "../ECS/Scene.hpp"
 #include "../ECS/Components.hpp"
 #include <algorithm>
@@ -8,12 +10,9 @@
 #include <cmath>
 #include <glm/glm.hpp>
 #include <mutex>
-#include <netdb.h>
 #include <sstream>
 #include <string>
-#include <sys/socket.h>
 #include <thread>
-#include <unistd.h>
 
 namespace bge::cinema {
 
@@ -62,6 +61,7 @@ public:
         SpatialActorTelemetry protag_tel{0.0f, 0.8f, 0.1f};
         SpatialActorTelemetry antag_tel{0.0f, 0.8f, 0.1f};
 
+        std::lock_guard scene_lock(scene.Mutex());
         auto& reg = scene.Registry();
         auto view = reg.view<BGE::TagComponent, BGE::TransformComponent>();
         for (auto [entity, tag_comp, tx] : view.each()) {
@@ -118,36 +118,7 @@ private:
     }
 
     void PostJson(const std::string& path, const std::string& body) const {
-        struct addrinfo hints {};
-        hints.ai_family = AF_UNSPEC;
-        hints.ai_socktype = SOCK_STREAM;
-
-        struct addrinfo* res = nullptr;
-        std::string port_str = std::to_string(port_);
-        if (getaddrinfo(host_.c_str(), port_str.c_str(), &hints, &res) != 0 || !res) {
-            return;
-        }
-
-        int sock = -1;
-        for (struct addrinfo* p = res; p != nullptr; p = p->ai_next) {
-            sock = socket(p->ai_family, p->ai_socktype, p->ai_protocol);
-            if (sock < 0) continue;
-            if (connect(sock, p->ai_addr, p->ai_addrlen) == 0) break;
-            close(sock);
-            sock = -1;
-        }
-        freeaddrinfo(res);
-        if (sock < 0) return;
-
-        std::string req =
-            "POST " + path + " HTTP/1.1\r\n"
-            "Host: " + host_ + ":" + port_str + "\r\n"
-            "Content-Type: application/json\r\n"
-            "Content-Length: " + std::to_string(body.size()) + "\r\n"
-            "Connection: close\r\n\r\n" + body;
-
-        send(sock, req.data(), req.size(), 0);
-        close(sock);
+        BGE::Net::Post(host_, port_, path, body, "application/json", 500);
     }
 
     std::string host_;

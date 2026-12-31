@@ -12,7 +12,8 @@ public:
     AIBridgeServer(Scene& scene, ScriptEngine& scripts, int port = 8090);
     ~AIBridgeServer();
 
-    void Start();
+    bool Start();             // false if the port is already in use
+    int GetPort() const { return m_Port; }  // the chosen port when constructed with 0
     void Stop();
 
 private:

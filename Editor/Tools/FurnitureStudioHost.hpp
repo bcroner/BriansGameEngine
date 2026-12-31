@@ -1,6 +1,6 @@
 #pragma once
 #include "FurnitureStudio.hpp"
-#include "Editor/Panels/FurnishingsPanel.hpp"
+#include "../Panels/FurnishingsPanel.hpp"
 #include "ECS/Components.hpp"
 #include "ECS/Scene.hpp"
 #include "Renderer/ViewportRenderer.hpp"
@@ -36,7 +36,7 @@ public:
             glm::vec3 spot = eye + look * reach;
             auto entity = scene.CreateEntity(name);
             {
-                std::lock_guard<std::mutex> lock(scene.Mutex());
+                std::lock_guard lock(scene.Mutex());
                 auto& reg = scene.Registry();
                 reg.get<TransformComponent>(entity).Position = {spot.x, 0.0f, spot.z};
                 auto& mc = reg.emplace<MeshRendererComponent>(entity);

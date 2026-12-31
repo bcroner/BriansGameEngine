@@ -25,6 +25,27 @@
   },
   "entities": [
     {
+      "name": "MainCamera",
+      "tag": "Camera",
+      "transform": {
+        "position": [
+          0.0,
+          24.0,
+          20.0
+        ],
+        "rotation": [
+          -52.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
       "name": "WaveDirector",
       "tag": "GameController",
       "transform": {
@@ -51,7 +72,6 @@
     },
     {
       "name": "PlayerHero",
-      "prefabSource": "Sandbox/ArenaWaveShooter/Prefabs/Player.prefab.json",
       "tag": "Player",
       "transform": {
         "position": [
@@ -81,14 +101,16 @@
         "roughness": 0.25
       },
       "rigidBody": {
-        "type": 2,
+        "type": 1,
         "mass": 75.0,
         "halfExtents": [
           0.45,
           0.9,
           0.45
         ],
-        "lockRotation": true
+        "lockRotation": true,
+        "friction": 0.0,
+        "restitution": 0.0
       },
       "csharpScript": {
         "assembly": "Sandbox/ArenaWaveShooter/Scripts/CSharp/ArenaWaveShooter.dll",

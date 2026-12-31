@@ -1,11 +1,23 @@
 #pragma once
 // Drop-in zero-dependency C++20 asset loader for bcroner/BriansGameEngine
-// Parses GET http://127.0.0 from bcroner/GenerativeCinema.
+// Parses GET http://127.0.0.1:8080/scene.json from bcroner/GenerativeCinema.
 
 #include <cstdio>
 #include <cstdlib>
 #include <string>
 #include <string_view>
+
+#ifndef BGE_POPEN
+    #ifdef _WIN32
+        #define BGE_POPEN(cmd, mode) _popen(cmd, mode)
+        #define BGE_PCLOSE(pipe) _pclose(pipe)
+        #define BGE_NULL_DEVICE "NUL"
+    #else
+        #define BGE_POPEN(cmd, mode) popen(cmd, mode)
+        #define BGE_PCLOSE(pipe) pclose(pipe)
+        #define BGE_NULL_DEVICE "/dev/null"
+    #endif
+#endif
 
 namespace brians_engine::cinema {
 
@@ -23,7 +35,7 @@ struct CuratedCinemaScene {
 
 class BriansCinemaAssetLoader {
 public:
-    explicit BriansCinemaAssetLoader(std::string scene_url = "http://127.0.0")
+    explicit BriansCinemaAssetLoader(std::string scene_url = "http://127.0.0.1:8080/scene.json")
         : url_(std::move(scene_url)) {}
 
     [[nodiscard]] static bool parse_scene_json(std::string_view json, CuratedCinemaScene& out) {
@@ -41,13 +53,13 @@ public:
     }
 
     [[nodiscard]] bool fetch_live_scene(CuratedCinemaScene& out) const {
-        std::string cmd = "curl -fsS --max-time 1 \"" + url_ + "\" 2>/dev/null";
-        FILE* pipe = popen(cmd.c_str(), "r");
+        std::string cmd = "curl -fsS --max-time 1 \"" + url_ + "\" 2>" BGE_NULL_DEVICE;
+        FILE* pipe = BGE_POPEN(cmd.c_str(), "r");
         if (!pipe) return false;
         std::string body;
         char buf[512];
         while (std::fgets(buf, sizeof(buf), pipe) != nullptr) body += buf;
-        if (pclose(pipe) != 0 || body.empty()) return false;
+        if (BGE_PCLOSE(pipe) != 0 || body.empty()) return false;
         return parse_scene_json(body, out);
     }
 

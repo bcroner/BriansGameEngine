@@ -66,7 +66,12 @@ inline BGE::EmbeddedTexture CreateCpkPaletteTexture() {
 
 inline BGE::MeshData LoadBdbAsPbrMesh(const std::string& bdb_path) {
     BGE::MeshData out{};
-    LoadedDdgMesh ddg = DdgSceneRuntime::load_from_file(bdb_path);
+    LoadedDdgMesh ddg;
+    try {
+        ddg = DdgSceneRuntime::load_from_file(bdb_path);
+    } catch (const std::exception&) {
+        return out; // out.Valid stays false
+    }
     if (ddg.vertices.empty() || ddg.faces.empty()) return out;
 
     const bool has_exact_z = (ddg.atomic_numbers.size() == ddg.vertices.size());
@@ -93,13 +98,13 @@ inline BGE::MeshData LoadBdbAsPbrMesh(const std::string& bdb_path) {
         if (nl < 1e-7f) continue;
         fn = fn * (1.0f / nl);
 
-        int slot = 12;
+        int slot = 13; // neutral white, tinted by the entity's base colour
         if (has_exact_z) {
             slot = AtomicNumberToCpkSlot(ddg.atomic_numbers[f[0]]);
         } else {
             float e01 = length(p1 - p0), e12 = length(p2 - p1), e20 = length(p0 - p2);
             float emax = std::max({e01, e12, e20}), emin = std::max(1e-6f, std::min({e01, e12, e20}));
-            slot = (emax / emin > 2.2f) ? 5 : 0;
+            if (!ddg.cotan_edges.empty()) slot = (emax / emin > 2.2f) ? 5 : 0;
         }
         float u_coord = (static_cast<float>(slot) + 0.5f) / 16.0f;
 
@@ -112,8 +117,7 @@ inline BGE::MeshData LoadBdbAsPbrMesh(const std::string& bdb_path) {
                 out.Indices.push_back(v_cursor++);
             }
         };
-        emit_tri(p0, p1, p2, fn);
-        emit_tri(p0, p2, p1, fn * -1.0f);
+        emit_tri(p0, p1, p2, fn); // the renderer lights both sides
     }
 
     out.BaseColorFactor = glm::vec4(1.0f, 1.0f, 1.0f, 1.0f);

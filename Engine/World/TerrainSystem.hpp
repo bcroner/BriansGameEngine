@@ -2,6 +2,7 @@
 #include <vector>
 #include <cstdint>
 #include <glm/glm.hpp>
+#include <nlohmann/json.hpp>
 
 namespace BGE {
 
@@ -11,7 +12,13 @@ public:
 
     void Sculpt(const glm::vec3& worldHit, float radius, float strength);
     void ScatterFoliage(int count, float minHeight = -0.2f);
-    void ClearFoliage() { m_FoliageMatrices.clear(); }
+    void ClearFoliage() { m_FoliageMatrices.clear(); m_Dirty = true; }
+    void Reset();
+
+    bool HasRelief() const;   // any height differs from flat ground
+    bool HasContent() const { return HasRelief() || !m_FoliageMatrices.empty(); }
+    nlohmann::json ToJson() const;
+    void FromJson(const nlohmann::json& j);
 
     const std::vector<float>& GetVertices() const { return m_Vertices; }
     const std::vector<uint32_t>& GetIndices() const { return m_Indices; }

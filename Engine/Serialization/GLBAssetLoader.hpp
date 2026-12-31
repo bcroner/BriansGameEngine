@@ -20,6 +20,7 @@ struct JointChannel {
     int JointIndex = -1;
     std::vector<AnimKeyVec3> Translations;
     std::vector<AnimKeyQuat> Rotations;
+    std::vector<AnimKeyVec3> Scales;
 };
 
 struct AnimationClipData {
@@ -45,13 +46,14 @@ struct SkeletonData {
     std::vector<glm::mat4> EvaluateBoneMatrices(float timeSec, int clipIndex = 0, int prevClipIndex = -1, float prevTimeSec = 0.0f, float blendAlpha = 1.0f) const;
 };
 
-// A run of a mesh's indices with a material of its own.
+// One material's range of the index buffer.
 struct SubMeshData {
     uint32_t IndexOffset = 0, IndexCount = 0;
     glm::vec4 BaseColorFactor{1.0f};
     float MetallicFactor = 0.2f;
     float RoughnessFactor = 0.5f;
     EmbeddedTexture AlbedoTexture;
+    EmbeddedTexture NormalTexture;
 };
 
 struct MeshData {
@@ -66,8 +68,9 @@ struct MeshData {
     float RoughnessFactor = 0.5f;
     EmbeddedTexture AlbedoTexture;
     EmbeddedTexture NormalTexture;
+    // Filled only when a model has several materials; the fields above then hold neutral values.
+    std::vector<SubMeshData> SubMeshes;
     SkeletonData Skeleton;
-    std::vector<SubMeshData> SubMeshes; // empty when the whole mesh shares one material
     bool Valid = false;
 };
 
@@ -75,5 +78,11 @@ class GLBAssetLoader {
 public:
     static MeshData LoadGLTFOrGLB(const std::string& filepath);
 };
+
+// Loads any supported model by extension (.glb, .gltf, .bdb). Valid is false on failure.
+MeshData LoadMeshAsset(const std::string& filepath);
+
+// Writes positions, normals, UVs, triangles and the base material (no textures, skin or submeshes).
+bool SaveMeshAsGLB(const MeshData& mesh, const std::string& filepath);
 
 } // namespace BGE

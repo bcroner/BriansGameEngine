@@ -1,2 +1,0 @@
-/opt/homebrew/Cellar/emscripten/7.0.5/libexec/emar qc libglm.a CMakeFiles/glm.dir/detail/glm.cpp.o
-/opt/homebrew/Cellar/emscripten/7.0.5/libexec/emranlib libglm.a

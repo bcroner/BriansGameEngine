@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 #include <functional>
 #include <string>
 #include <vector>
@@ -51,10 +52,8 @@ public:
     }
 
     void OnImGuiRender(Scene& activeScene, ViewportRenderer& viewportRenderer) {
-        if (!initialSyncDone_) {
-            initialSyncDone_ = true;
-            syncToViewport(activeScene, viewportRenderer);
-        }
+        // Once a drag ends, store the room as a model file so it survives saving, Play/Stop and export.
+        if (bakePending_ && !ImGui::IsAnyMouseDown()) bakeToFile(activeScene);
 
         if (!Visible) return;
         if (!ImGui::Begin("BriansFurnishings CAD", &Visible)) {
@@ -66,6 +65,8 @@ public:
         if (OpenStudio && ImGui::Button("Design a piece in the Furniture Studio", ImVec2(-1, 0))) OpenStudio();
         ImGui::Separator();
 
+        if (ImGui::Button(findRoom(activeScene) != entt::null ? "Refresh Room in Scene" : "Place Room in Scene")) syncToViewport(activeScene, viewportRenderer);
+        ImGui::SameLine();
         if (ImGui::Button("Reset Preset")) {
             if (room_) bf_room_destroy(room_);
             items_.clear();
@@ -200,7 +201,7 @@ public:
 
     void RenderGizmoOverlay(const glm::mat4& viewMat, const glm::mat4& projMat,
                             Scene& activeScene, ViewportRenderer& viewportRenderer) {
-        if (!room_ || selectedIdx_ == -1 || static_cast<size_t>(selectedIdx_) == items_.size()) return;
+        if (!room_ || !Visible || findRoom(activeScene) == entt::null || selectedIdx_ == -1 || static_cast<size_t>(selectedIdx_) == items_.size()) return;
         EditorFurnishingItem& sel = items_[static_cast<size_t>(selectedIdx_)];
 
         // The handle sits at the centre of the piece, which is also what it turns about.
@@ -352,12 +353,30 @@ private:
         undoStack_.clear();
     }
 
-    static void applyMaterialPbr(BF_MaterialType mat, MeshData& md) {
-        BF_MaterialInfo info{};
-        if (!bf_material_get_info(mat, &info)) return;
-        md.BaseColorFactor = {1.0f, 1.0f, 1.0f, info.opacity};
-        md.MetallicFactor = info.metallic;
-        md.RoughnessFactor = info.roughness;
+    static constexpr const char* kRoomFile = "Sandbox/GeneratedAssets/Furnishings/Room.glb";
+
+    // The room is one object in the scene. Look it up by its file as well, because Play/Stop and
+    // loading a scene give it a new id.
+    entt::entity findRoom(Scene& scene) {
+        auto& reg = scene.Registry();
+        if (roomEntity_ != entt::null && reg.valid(roomEntity_) && reg.all_of<MeshRendererComponent>(roomEntity_)) return roomEntity_;
+        roomEntity_ = entt::null;
+        for (auto e : reg.view<MeshRendererComponent>())
+            if (reg.get<MeshRendererComponent>(e).AssetPath == kRoomFile) roomEntity_ = e;
+        return roomEntity_;
+    }
+
+    void bakeToFile(Scene& scene) {
+        bakePending_ = false;
+        const entt::entity e = findRoom(scene);
+        if (e == entt::null) return;
+        std::error_code ec;
+        std::filesystem::create_directories(std::filesystem::path(kRoomFile).parent_path(), ec);
+        if (bf_room_export_glb(room_, kRoomFile)) scene.Registry().get<MeshRendererComponent>(e).AssetPath = kRoomFile;
+        else snprintf(statusMsg_, sizeof(statusMsg_), "Could not write %s", kRoomFile);
+    }
+
+    static const EmbeddedTexture& materialTexture(BF_MaterialType mat) {
         static std::vector<EmbeddedTexture> cache(BF_MAT_COUNT);
         EmbeddedTexture& tex = cache[static_cast<size_t>(mat)];
         if (!tex.Valid) {
@@ -367,77 +386,74 @@ private:
             tex.Pixels.resize(size * size * 4);
             tex.Valid = bf_material_render_texture(mat, size, tex.Pixels.data()) != 0;
         }
-        md.AlbedoTexture = tex;
+        return tex;
     }
 
     void syncToViewport(Scene& activeScene, ViewportRenderer& viewportRenderer) {
         if (!room_) return;
         layoutValid_ = (bf_room_audit_layout(room_, issue_, sizeof(issue_)) == 0);
 
-        if (!bf_room_build_mesh_buffers(room_)) return;
         BF_MeshBufferView view{};
-        if (!bf_room_get_mesh_buffers(room_, &view)) {
-            bf_room_free_mesh_buffers(room_);
-            return;
-        }
+        if (!bf_room_build_mesh_buffers(room_) || !bf_room_get_mesh_buffers(room_, &view)) return;
 
-        std::vector<MeshData> matBuckets(BF_MAT_COUNT);
-        for (uint32_t s = 0; s != view.submesh_count; ++s) {
-            const BF_SubMeshRange& sub = view.submeshes[s];
-            const auto mat = static_cast<unsigned>(sub.material) < BF_MAT_COUNT ? sub.material : BF_MAT_SOLID_WALNUT;
+        // One mesh, with a run of triangles per material
+        MeshData md;
+        for (int m = 0; m != BF_MAT_COUNT; ++m) {
+            const auto mat = static_cast<BF_MaterialType>(m);
             BF_MaterialInfo info{};
             bf_material_get_info(mat, &info);
             const float repeat = 100.0f / info.tile_cm;
-            MeshData& dst = matBuckets[static_cast<size_t>(mat)];
-            for (uint32_t k = 0; k != sub.index_count; ++k) {
-                const BF_GpuVertex& gv = view.vertices[view.indices[sub.index_offset + k]];
-                dst.Indices.push_back(static_cast<uint32_t>(dst.Positions.size() / 3));
-                dst.Positions.insert(dst.Positions.end(), {gv.px, gv.py, gv.pz});
-                dst.Normals.insert(dst.Normals.end(), {gv.nx, gv.ny, gv.nz});
-                dst.UVs.insert(dst.UVs.end(), {gv.u * repeat, gv.v * repeat});
+            SubMeshData sub;
+            sub.IndexOffset = static_cast<uint32_t>(md.Indices.size());
+            for (uint32_t s = 0; s != view.submesh_count; ++s) {
+                const BF_SubMeshRange& range = view.submeshes[s];
+                if (range.material != mat) continue;
+                for (uint32_t k = 0; k != range.index_count; ++k) {
+                    const BF_GpuVertex& gv = view.vertices[view.indices[range.index_offset + k]];
+                    md.Indices.push_back(static_cast<uint32_t>(md.Positions.size() / 3));
+                    md.Positions.insert(md.Positions.end(), {gv.px, gv.py, gv.pz});
+                    md.Normals.insert(md.Normals.end(), {gv.nx, gv.ny, gv.nz});
+                    md.UVs.insert(md.UVs.end(), {gv.u * repeat, gv.v * repeat});
+                }
             }
+            sub.IndexCount = static_cast<uint32_t>(md.Indices.size()) - sub.IndexOffset;
+            if (sub.IndexCount == 0) continue;
+            sub.BaseColorFactor = {1.0f, 1.0f, 1.0f, info.opacity};
+            sub.MetallicFactor = info.metallic;
+            sub.RoughnessFactor = info.roughness;
+            sub.AlbedoTexture = materialTexture(mat);
+            md.SubMeshes.push_back(std::move(sub));
         }
-
-        matEntities_.resize(BF_MAT_COUNT, entt::null);
-        for (size_t m = 0; m != matBuckets.size(); ++m) {
-            MeshData& md = matBuckets[m];
-            auto& reg = activeScene.Registry();
-            const bool exists = matEntities_[m] != entt::null && reg.valid(matEntities_[m]);
-            if (md.Positions.empty() && !exists) continue; // an emptied material still has to be cleared
-            applyMaterialPbr(static_cast<BF_MaterialType>(m), md);
-            md.Valid = true;
-            if (!exists) {
-                BF_MaterialInfo info{};
-                bf_material_get_info(static_cast<BF_MaterialType>(m), &info);
-                matEntities_[m] = activeScene.CreateEntity(std::string("Room: ") + info.name);
-                reg.emplace<MeshRendererComponent>(matEntities_[m]);
-                reg.emplace<EditorOnlyComponent>(matEntities_[m]);
-            }
-
-            auto& mc = reg.get<MeshRendererComponent>(matEntities_[m]);
-            mc.Loaded = true;
-            mc.BaseColor = md.BaseColorFactor;
-            mc.Metallic = md.MetallicFactor;
-            mc.Roughness = md.RoughnessFactor;
-            mc.VertexCount = static_cast<uint32_t>(md.Positions.size() / 3);
-            mc.IndexCount = static_cast<uint32_t>(md.Indices.size());
-            viewportRenderer.UploadMeshForEntity(static_cast<uint32_t>(matEntities_[m]), md);
-        }
-
         bf_room_free_mesh_buffers(room_);
+        md.Valid = !md.Positions.empty();
+
+        entt::entity e = findRoom(activeScene);
+        if (e == entt::null) {
+            e = roomEntity_ = activeScene.CreateEntity("Room");
+            activeScene.Registry().emplace<MeshRendererComponent>(e);
+            // Just above a scene's own floor, so the two never flicker through each other
+            activeScene.Registry().get<TransformComponent>(e).Position.y = 0.004f;
+        }
+        auto& mc = activeScene.Registry().get<MeshRendererComponent>(e);
+        mc.Loaded = true;
+        mc.BaseColor = {1.0f, 1.0f, 1.0f, 1.0f};
+        mc.VertexCount = static_cast<uint32_t>(md.Positions.size() / 3);
+        mc.IndexCount = static_cast<uint32_t>(md.Indices.size());
+        viewportRenderer.UploadMeshForEntity(static_cast<uint32_t>(e), md);
+        bakePending_ = true;
     }
 
     BF_RoomHandle room_ = nullptr;
     float roomDimsCm_[3] = {650.0f, 480.0f, 305.0f};
     std::vector<EditorFurnishingItem> items_;
     std::vector<BF_SnapshotHandle> undoStack_;
-    std::vector<entt::entity> matEntities_;
+    entt::entity roomEntity_ = entt::null;
     int selectedIdx_ = -1;
     ImGuizmo::OPERATION gizmoOp_ = ImGuizmo::TRANSLATE;
     bool layoutValid_ = true;
     bool gizmoActive_ = false;
     char issue_[192] = {0};
-    bool initialSyncDone_ = false;
+    bool bakePending_ = false;
     char bdbPath_[128] = "bge_interior_layout.bdb";
     char statusMsg_[192] = {0};
 };

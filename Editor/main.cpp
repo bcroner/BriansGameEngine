@@ -1,75 +1,160 @@
-#include <string_view>
-#include <unordered_map>
-#include "../Engine/Cinema/SpatialAudioBridge.hpp"
-#include "Panels/GenerativeGamingPanel.hpp"
-#include "Engine/AI/GenerativeGamingBridge.hpp"
-#include "../Engine/Cinema/ViewportFrameStreamer.hpp"
-#include "../Engine/AI/CinemaNpcEcsSystem.hpp"
-#include "Panels/GenerativeCinemaPanel.hpp"
-#include "Editor/Panels/ProfilerPanel.hpp"
-#include "Editor/Panels/FurnishingsPanel.hpp"
-#ifdef BGE_HAS_FURNITURE_STUDIO
-#include "Editor/Tools/FurnitureStudioHost.hpp"
-#endif
-#include "Engine/Audio/SpatialAudioEngine.hpp"
-#include <chrono>
-#include "../Engine/Editor/ViewportOverlays.hpp"
-#include "../Engine/Editor/AssetGenIntegration.hpp"
+#include "Platform/GL.hpp"
+#include "Platform/Input.hpp"
 #include "imgui.h"
 #include "imgui_internal.h" // DockBuilder
 #include "imgui_impl_glfw.h"
 #include "imgui_impl_opengl3.h"
 #include "ImGuizmo.h"
-#include <GLFW/glfw3.h>
+#include "AI/CinemaNpcEcsSystem.hpp"
+#include "AI/SceneCommands.hpp"
+#include "Audio/SpatialAudioEngine.hpp"
+#include "Cinema/SpatialAudioBridge.hpp"
+#include "Cinema/ViewportFrameStreamer.hpp"
+#include "ECS/Components.hpp"
+#include "ECS/Scene.hpp"
+#include "Editor/AssetGenIntegration.hpp"
+#include "Editor/ViewportOverlays.hpp"
+#include "Export/GameExporter.hpp"
+#include "Gameplay/CompanionLinks.hpp"
+#include "Gameplay/PlaySession.hpp"
+#include "Panels/GenerativeCinemaPanel.hpp"
+#include "Panels/GenerativeGamingPanel.hpp"
+#include "Panels/ProfilerPanel.hpp"
+#if defined(BGE_HAS_BRIANS_FURNISHINGS)
+#include "Panels/FurnishingsPanel.hpp"
+#endif
+#if defined(BGE_HAS_FURNITURE_STUDIO)
+#include "Tools/FurnitureStudioHost.hpp"
+#endif
+#include "Renderer/ViewportRenderer.hpp"
+#include "Scripting/AIBridgeServer.hpp"
+#include "Serialization/ComponentJson.hpp"
+#include "Serialization/GLBAssetLoader.hpp"
+#include "Serialization/PrefabSystem.hpp"
+#include "Serialization/SceneSerializer.hpp"
+#include "Tools/ModelingToolLauncher.hpp"
+#include "World/TerrainSystem.hpp"
+#include "generative_bridge/BdbPbrBridge.hpp"
+#include <stb_image_write.h>
 #include <glm/gtc/type_ptr.hpp>
-#include <vector>
+#include <algorithm>
+#include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
+#include <iostream>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
 namespace fs = std::filesystem;
 
-#include "ECS/Scene.hpp"
-#include "ECS/Components.hpp"
-#include "Serialization/SceneSerializer.hpp"
-#include "Serialization/PrefabSystem.hpp"
-#include "Serialization/GLBAssetLoader.hpp"
-#include "generative_bridge/BdbPbrBridge.hpp"
-#include "Scripting/ScriptEngine.hpp"
-#include "Scripting/CSharpHost.hpp"
-#include "Scripting/AIBridgeServer.hpp"
-#include "Renderer/ViewportRenderer.hpp"
-#include "Physics/PhysicsWorld.hpp"
-#include "Audio/AudioEngine.hpp"
-#include "World/TerrainSystem.hpp"
-#include "FX/ParticleSystem.hpp"
-#include "AI/NavMeshSystem.hpp"
-#include <httplib.h>
-#include "generative_bridge/BriansEngineNarrativeBridge.hpp"
-#include "generative_bridge/BriansCinemaAssetLoader.hpp"
-#include "generative_bridge/DdgSceneRuntime.hpp"
+namespace {
 
-static void BuildDefaultLayout(ImGuiID dockspace) {
+struct EditorOptions {
+    fs::path Executable;
+    std::string Scene;       // opened at startup
+    std::string Screenshot;  // with Frames: saves the window and exits (used for automated checks)
+    int Frames = 0;
+    bool Play = false;
+    bool Furniture = false;  // open in the Furniture Studio
+    std::string Design;      // with a .bfd.json design
+};
+
+int RunEditor(GLFWwindow* window, const EditorOptions& options);
+
+// First-run window arrangement. After that ImGui remembers what the user did in imgui.ini.
+void BuildDefaultLayout(ImGuiID dockspace) {
     ImGui::DockBuilderRemoveNode(dockspace);
     ImGui::DockBuilderAddNode(dockspace, ImGuiDockNodeFlags_DockSpace);
     ImGui::DockBuilderSetNodeSize(dockspace, ImGui::GetMainViewport()->WorkSize);
-    ImGuiID center = dockspace, left = 0, right = 0, bottom = 0, leftLower = 0;
-    ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, 0.17f, &left, &center);
-    ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, 0.30f, &right, &center);
-    ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, 0.27f, &bottom, &center);
-    ImGui::DockBuilderSplitNode(left, ImGuiDir_Down, 0.45f, &leftLower, &left);
-    ImGui::DockBuilderDockWindow("3D Viewport", center);
+    ImGuiID centre = dockspace;
+    const ImGuiID left = ImGui::DockBuilderSplitNode(centre, ImGuiDir_Left, 0.18f, nullptr, &centre);
+    ImGuiID right = ImGui::DockBuilderSplitNode(centre, ImGuiDir_Right, 0.30f, nullptr, &centre);
+    const ImGuiID bottom = ImGui::DockBuilderSplitNode(centre, ImGuiDir_Down, 0.27f, nullptr, &centre);
+    const ImGuiID rightLower = ImGui::DockBuilderSplitNode(right, ImGuiDir_Down, 0.42f, nullptr, &right);
+    ImGui::DockBuilderDockWindow("3D Viewport", centre);
     ImGui::DockBuilderDockWindow("Scene Hierarchy", left);
-    for (const char* name : {"BriansFurnishings CAD", "Terrain & Post-FX"}) ImGui::DockBuilderDockWindow(name, leftLower);
-    for (const char* name : {"Inspector", "Generative Cinema", "GenerativeGaming Telemetry", "AI 3D Asset Generator"}) ImGui::DockBuilderDockWindow(name, right);
-    for (const char* name : {"Asset Browser", "Console", "AI Scene Generator", "Profiler & Frame Debugger", "Profiler & Audio Debugger"}) ImGui::DockBuilderDockWindow(name, bottom);
+    ImGui::DockBuilderDockWindow("Inspector", right);
+    for (const char* w : {"Terrain & Post-FX", "Generative Cinema", "GenerativeGaming Telemetry", "BriansFurnishings CAD"}) ImGui::DockBuilderDockWindow(w, rightLower);
+    for (const char* w : {"Console", "Asset Browser", "AI Scene Generator", "AI 3D Asset Generator", "Profiler & Frame Debugger", "Profiler & Audio Debugger"}) ImGui::DockBuilderDockWindow(w, bottom);
     ImGui::DockBuilderFinish(dockspace);
 }
 
-// BriansGameEditor --furniture [design.bfd.json] opens straight into the Furniture Studio.
+} // namespace
+
 int main(int argc, char** argv) {
-    BriansEngine::AI::GenerativeGamingBridge::Get().Start("http://127.0.0");
+    EditorOptions options;
+    options.Executable = argv[0];
+    for (int i = 1; i < argc; ++i) {
+        const std::string a = argv[i];
+        if (a == "--frames" && i + 1 < argc) options.Frames = std::atoi(argv[++i]);
+        else if (a == "--screenshot" && i + 1 < argc) options.Screenshot = argv[++i];
+        else if (a == "--play") options.Play = true;
+        else if (a == "--furniture") options.Furniture = true;
+        else if (a.ends_with(".bfd.json")) { options.Furniture = true; options.Design = a; }
+        else options.Scene = a;
+    }
+
+    glfwSetErrorCallback([](int, const char* m) { std::cerr << "[Window] " << m << "\n"; });
+    if (!glfwInit()) return 1;
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
+    glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+#ifdef __APPLE__
+    glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GL_TRUE);
+#endif
+    GLFWwindow* window = glfwCreateWindow(1600, 960, "BriansGameEngine IDE (AGPL-3.0)", nullptr, nullptr);
+    if (!window) { glfwTerminate(); return 1; }
+    glfwMakeContextCurrent(window);
+    if (!BGE::Platform::LoadGL(glfwGetProcAddress)) {
+        std::cerr << "[Editor] OpenGL 3.3 is required\n";
+        glfwTerminate();
+        return 1;
+    }
+    glfwSwapInterval(options.Frames > 0 ? 0 : 1);
+
+    IMGUI_CHECKVERSION();
+    ImGui::CreateContext();
+    ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+    ImGui::StyleColorsDark();
+    ImGui_ImplGlfw_InitForOpenGL(window, true);
+    ImGui_ImplOpenGL3_Init("#version 330");
+
+    const int result = RunEditor(window, options); // everything that owns GL objects is gone when this returns
+
+    BGE::SpatialAudioEngine::Get().Shutdown();
+    ImGui_ImplOpenGL3_Shutdown();
+    ImGui_ImplGlfw_Shutdown();
+    ImGui::DestroyContext();
+    glfwDestroyWindow(window);
+    glfwTerminate();
+    return result;
+}
+
+namespace {
+
+int RunEditor(GLFWwindow* window, const EditorOptions& options) {
+    ImGuiIO& io = ImGui::GetIO();
+    BGE::Scene activeScene("MainLevel");
+    BGE::ViewportRenderer viewportRenderer;
+    BGE::TerrainSystem terrainSystem(64, 40.0f);
+    BGE::PlaySession session(activeScene);
+    BGE::SceneSnapshot playSnapshot;
+    BGE::AIBridgeServer aiBridge(activeScene, session.Scripts(), 8090);
+    std::vector<std::string> consoleLogs;
+    auto log = [&consoleLogs](const std::string& line) {
+        consoleLogs.push_back(line);
+        if (consoleLogs.size() > 2000) consoleLogs.erase(consoleLogs.begin(), consoleLogs.begin() + 500);
+    };
+    session.Api().LogSink = log;
+    // Typing in a text box should not also drive the game.
+    session.Api().KeyDown = [window](const std::string& k) { return !ImGui::GetIO().WantTextInput && BGE::Platform::IsKeyDown(window, k); };
+    session.Api().MouseDown = [window](int b) { return b >= 0 && b <= GLFW_MOUSE_BUTTON_LAST && glfwGetMouseButton(window, b) == GLFW_PRESS; };
+    BGE::ConnectGenerativeGaming(session.Api());
+
+    BriansEngine::AI::GenerativeGamingBridge::Get().Start();
     BriansEngine::Editor::GenerativeGamingPanel generativeGamingPanel;
-
-
     bge::cinema::CinemaLiveSync g_cinema_sync("127.0.0.1", 8080, 500);
     bge::ai::CinemaNpcController g_cinema_protag_ai;
     bge::ai::CinemaNpcController g_cinema_antag_ai;
@@ -82,54 +167,23 @@ int main(int argc, char** argv) {
     g_spatial_bridge.Start();
     bge::cinema::CinemaDirectorCamera g_director_cam;
     bge::editor::GenerativeCinemaPanel g_cinema_panel(&g_cinema_sync, &g_director_cam);
-
     BGE::SpatialAudioEngine::Get().Initialize();
-    static BGE::ProfilerPanel s_ProfilerPanel;
-    static BGE::FurnishingsPanel s_FurnishingsPanel;
-    static auto s_LastFrameTime = std::chrono::high_resolution_clock::now();
-    if (!glfwInit()) return -1;
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
-    glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
-#ifdef __APPLE__
-    glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GL_TRUE);
+    BGE::ProfilerPanel profilerPanel;
+    BGE::AssetGenPanel assetGenPanel;
+#if defined(BGE_HAS_BRIANS_FURNISHINGS)
+    BGE::FurnishingsPanel furnishingsPanel;
 #endif
-
-    GLFWwindow* window = glfwCreateWindow(1600, 960, "BriansGameEngine IDE (AGPL-3.0)", nullptr, nullptr);
-    if (!window) { BGE::SpatialAudioEngine::Get().Shutdown();
-    glfwTerminate(); return -1; }
-    glfwMakeContextCurrent(window);
-    glfwSwapInterval(1);
-
-    IMGUI_CHECKVERSION();
-    ImGui::CreateContext();
-    ImGuiIO& io = ImGui::GetIO();
-    io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
-    ImGui::StyleColorsDark();
-    ImGui_ImplGlfw_InitForOpenGL(window, true);
-    ImGui_ImplOpenGL3_Init("#version 330");
-
-    BGE::Scene activeScene("MainLevel");
-    BGE::ScriptEngine scriptEngine(activeScene);
-    BGE::CSharpHost csharpHost(activeScene);
-    BGE::AIBridgeServer aiBridge(activeScene, scriptEngine, 8090);
-    BGE::ViewportRenderer viewportRenderer;
-    BGE::PhysicsWorld physicsWorld;
-    BGE::AudioEngine audioEngine;
-    BGE::TerrainSystem terrainSystem(64, 40.0f);
-    BGE::ParticleSystem particleSystem;
-    BGE::NavMeshSystem navMeshSystem(32, 32.0f);
     float fpsHistory[90] = {0}; int fpsOffset = 0;
     char aiPromptBuf[512] = "spawn 3 neon lights";
     float brushRadius = 3.5f, brushStrength = 0.25f;
     bool sculptMode = false;
     bool showSkeletonGizmo = true;
     bool clickToMoveMode = true;
-    aiBridge.Start();
+    if (!aiBridge.Start()) log("[AI Bridge] Port 8090 is in use, so the local HTTP API is off");
 
     auto floorEnt = activeScene.CreateEntity("Ground_Floor");
     auto& floorTc = activeScene.Registry().get<BGE::TransformComponent>(floorEnt);
-    floorTc.Position = {0.0f, -0.504f, 0.0f}; floorTc.Scale = {12.0f, 1.0f, 12.0f};
+    floorTc.Position = {0.0f, -0.5f, 0.0f}; floorTc.Scale = {12.0f, 1.0f, 12.0f};
     auto& floorMc = activeScene.Registry().emplace<BGE::MeshRendererComponent>(floorEnt);
     floorMc.BaseColor = {0.28f, 0.30f, 0.34f, 1.0f};
     auto& floorRb = activeScene.Registry().emplace<BGE::RigidBodyComponent>(floorEnt);
@@ -154,20 +208,74 @@ int main(int argc, char** argv) {
     activeScene.Registry().emplace<BGE::NavAgentComponent>(npc);
 
     entt::entity selectedEntity = player;
-    fs::path assetDir = fs::current_path();
+    fs::path assetDir = fs::exists("Sandbox") ? fs::absolute("Sandbox") : fs::current_path();
     ImGuizmo::OPERATION gizmoOp = ImGuizmo::TRANSLATE;
     bool isPlaying = false;
-#ifdef BGE_HAS_FURNITURE_STUDIO
-    BGE::FurnitureStudioHost furnitureStudio(activeScene, viewportRenderer, s_FurnishingsPanel, selectedEntity);
-    s_FurnishingsPanel.OpenStudio = [&] { furnitureStudio.Open(); };
-    if (argc > 1 && std::string_view(argv[1]) == "--furniture") furnitureStudio.Open(argc > 2 ? argv[2] : "");
-#else
-    (void)argc; (void)argv;
+    bool resetLayout = false;
+    log("[BGE] BriansGameEngine ready");
+    log("[C#] " + session.CSharp().GetStatus());
+    log("[Controls] W/E/R = Gizmos | RMB + WASD = Fly Camera | F5 = Play/Stop | Ctrl/Cmd+S = Save | Delete = Remove entity");
+    char scenePathBuf[512] = "scene.bge.json";
+
+    auto setPlaying = [&](bool play) {
+        if (play == isPlaying) return;
+        if (play) {
+            playSnapshot.Capture(activeScene);
+            session.Start(&terrainSystem);
+        } else {
+            session.Stop();
+            playSnapshot.Restore(activeScene);
+        }
+        isPlaying = play;
+        log(play ? "[Play] Started" : "[Play] Stopped; the scene is back to how it was");
+    };
+    auto loadScene = [&](const std::string& path) {
+        setPlaying(false);
+        BGE::SceneSerializer s(activeScene, &terrainSystem);
+        if (!s.DeserializeFromJSON(path)) { log("[Scene] " + s.GetError()); return false; }
+        selectedEntity = entt::null;
+        session.Particles().Clear();
+        snprintf(scenePathBuf, sizeof(scenePathBuf), "%s", path.c_str());
+        log("[Scene] Loaded " + path);
+        return true;
+    };
+    auto saveScene = [&]() {
+        if (isPlaying) { log("[Scene] Stop playing before saving"); return; }
+        BGE::SceneSerializer s(activeScene, &terrainSystem);
+        log(s.SerializeToJSON(scenePathBuf) ? std::string("[Scene] Saved ") + scenePathBuf : "[Scene] " + s.GetError());
+    };
+    auto duplicateSelected = [&]() {
+        auto& reg = activeScene.Registry();
+        if (selectedEntity == entt::null || !reg.valid(selectedEntity)) return;
+        const auto j = BGE::EntityToJson(reg, selectedEntity);
+        const auto copy = activeScene.CreateEntity(reg.get<BGE::TagComponent>(selectedEntity).Tag + "_Copy");
+        const std::string name = reg.get<BGE::TagComponent>(copy).Tag;
+        BGE::ApplyEntityJson(reg, copy, j);
+        reg.get<BGE::TagComponent>(copy).Tag = name;
+        reg.get<BGE::TransformComponent>(copy).Position.x += 1.0f;
+        selectedEntity = copy;
+    };
+    auto deleteSelected = [&]() {
+        if (selectedEntity == entt::null || !activeScene.Registry().valid(selectedEntity)) return;
+        activeScene.DestroyEntity(selectedEntity);
+        selectedEntity = entt::null;
+    };
+    if (!options.Scene.empty()) loadScene(options.Scene);
+    if (options.Play) setPlaying(true);
+#if defined(BGE_HAS_FURNITURE_STUDIO)
+    BGE::FurnitureStudioHost furnitureStudio(activeScene, viewportRenderer, furnishingsPanel, selectedEntity);
+    // Stop first: Stop puts the scene back, which would undo anything the Studio adds.
+    auto openStudio = [&](const std::string& design) { setPlaying(false); furnitureStudio.Open(design); };
+    furnishingsPanel.OpenStudio = [&] { openStudio(""); };
+    if (options.Furniture) openStudio(options.Design);
 #endif
-    std::vector<std::string> consoleLogs = {
-        "[BGE] Engine Initialized (C++20 / EnTT / PBR Shadows / Skybox / Jolt / Lua + C#)",
-        "[C#] " + csharpHost.GetStatus(),
-        "[Controls] W/E/R = Gizmos | RMB + WASD = Fly Camera"
+    auto saveScreenshot = [&](int w, int h) {
+        if (options.Screenshot.empty()) return;
+        std::vector<unsigned char> px(static_cast<size_t>(w) * h * 3);
+        glPixelStorei(GL_PACK_ALIGNMENT, 1);
+        glReadPixels(0, 0, w, h, GL_RGB, GL_UNSIGNED_BYTE, px.data());
+        stbi_flip_vertically_on_write(1);
+        stbi_write_png(options.Screenshot.c_str(), w, h, 3, px.data(), w * 3);
     };
 
     static bool showHierarchy = true;
@@ -182,86 +290,81 @@ int main(int argc, char** argv) {
 
     double lastTime = glfwGetTime();
 
-    while (!glfwWindowShouldClose(window)) {
+    for (int frame = 0; !glfwWindowShouldClose(window); ++frame) {
         glfwPollEvents();
-        bge::ai::CinemaNpcEcsSystem::Update(activeScene, g_cinema_protag_ai, g_cinema_antag_ai, 0.016f);
-        if (g_cinema_sync.HasAsset()) {
-            auto live_asset = g_cinema_sync.GetLatestAsset();
-            bge::ai::CinemaNpcEcsSystem::ApplyWorldConstraints(activeScene, live_asset.narrative_matrix.propagated_constraints, 0.016f);
-            bge::ai::CinemaNpcEcsSystem::EnforceBigArchTrajectories(activeScene, live_asset, 0.016f);
-            g_director_cam.Update(activeScene, live_asset, 0.016f);
-            bge::ai::CinemaNpcEcsSystem::ApplyRemoteGccInput(activeScene, g_cinema_sync.GetLatestGccInput(), g_director_cam.GetFocalTargetRole());
-        }
-#ifdef BGE_HAS_FURNITURE_STUDIO
+        const double now = glfwGetTime();
+        const float dt = options.Frames > 0 ? 1.0f / 60.0f : static_cast<float>(now - lastTime);
+        lastTime = now;
+
+        // Held for the whole frame, so the AI bridge's web thread only edits the scene between frames.
+        std::unique_lock frameLock(activeScene.Mutex());
+
+#if defined(BGE_HAS_FURNITURE_STUDIO)
         // The Studio takes over the whole window, so the game view rests meanwhile.
         if (furnitureStudio.IsOpen()) {
-            lastTime = glfwGetTime();
             ImGui_ImplOpenGL3_NewFrame();
             ImGui_ImplGlfw_NewFrame();
             ImGui::NewFrame();
             furnitureStudio.Draw();
             ImGui::Render();
-            int studioW, studioH;
-            glfwGetFramebufferSize(window, &studioW, &studioH);
-            glViewport(0, 0, studioW, studioH);
+            int w, h;
+            glfwGetFramebufferSize(window, &w, &h);
+            glViewport(0, 0, w, h);
             glClear(GL_COLOR_BUFFER_BIT);
             ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+            if (options.Frames > 0 && frame + 1 >= options.Frames) { saveScreenshot(w, h); break; }
+            frameLock.unlock();
             glfwSwapBuffers(window);
             continue;
         }
 #endif
-        double now = glfwGetTime();
-        float dt = static_cast<float>(now - lastTime);
-        lastTime = now;
 
+        const bool cinemaLive = g_cinema_sync.HasAsset();
         if (isPlaying) {
-            scriptEngine.Update(dt);
-            csharpHost.Update(dt);
-            physicsWorld.Step(activeScene, dt);
-            navMeshSystem.UpdateAgents(activeScene, dt);
-            audioEngine.Update(activeScene, viewportRenderer.GetCameraPosition(), viewportRenderer.GetCameraForward());
+            bge::ai::CinemaNpcEcsSystem::Update(activeScene, g_cinema_protag_ai, g_cinema_antag_ai, dt, cinemaLive);
+            if (cinemaLive) {
+                const auto live_asset = g_cinema_sync.GetLatestAsset();
+                bge::ai::CinemaNpcEcsSystem::ApplyWorldConstraints(activeScene, live_asset.narrative_matrix.propagated_constraints, dt);
+                bge::ai::CinemaNpcEcsSystem::EnforceBigArchTrajectories(activeScene, live_asset, dt);
+                g_director_cam.Update(activeScene, live_asset, dt);
+                bge::ai::CinemaNpcEcsSystem::ApplyRemoteGccInput(activeScene, g_cinema_sync.GetLatestGccInput(), g_director_cam.GetFocalTargetRole());
+            }
+            session.Update(dt, viewportRenderer.GetCameraPosition(), viewportRenderer.GetCameraForward());
         }
-
-        // Scenes loaded from disk name their meshes; hand those to the GPU once.
-        for (auto e : activeScene.Registry().view<BGE::MeshRendererComponent>()) {
-            auto& mc = activeScene.Registry().get<BGE::MeshRendererComponent>(e);
-            if (!mc.Loaded || mc.AssetPath.empty() || viewportRenderer.HasMeshForEntity(static_cast<uint32_t>(e))) continue;
-            auto mesh = BGE::GLBAssetLoader::LoadGLTFOrGLB(mc.AssetPath);
-            mc.Loaded = mesh.Valid;
-            viewportRenderer.UploadMeshForEntity(static_cast<uint32_t>(e), mesh);
-        }
-        particleSystem.Update(activeScene, dt);
-        viewportRenderer.Render(activeScene, dt, isPlaying, &terrainSystem, &particleSystem);
+        session.Particles().Update(activeScene, dt);
+        // Untouched terrain is a flat plane that would flicker against a scene's own floor.
+        viewportRenderer.Render(activeScene, dt, isPlaying, terrainSystem.HasContent() || sculptMode ? &terrainSystem : nullptr, &session.Particles());
 
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
         ImGuizmo::BeginFrame();
-        const ImGuiID dockspace = ImGui::DockSpaceOverViewport(0, ImGui::GetMainViewport());
-        // First run, or a layout that was never arranged: give every panel a home.
-        static int layoutFrame = 0;
-        static bool layoutBuilt = false;
-        if (layoutBuilt && layoutFrame == 10)
-            for (const char* name : {"Asset Browser", "BriansFurnishings CAD", "Inspector", "3D Viewport"}) {
-                ImGui::SetWindowFocus(name);
-                if (ImGuiWindow* w = ImGui::FindWindowByName(name); w && w->DockNode && w->DockNode->TabBar)
-                    w->DockNode->TabBar->NextSelectedTabId = w->TabId;
-            }
-        if (++layoutFrame == 1) {
-            ImGuiDockNode* node = ImGui::DockBuilderGetNode(dockspace);
-            if (!node || (!node->IsSplitNode() && node->Windows.Size == 0 && !fs::exists("imgui.ini"))) { BuildDefaultLayout(dockspace); layoutBuilt = true; }
+        const ImGuiID dockspace = ImGui::GetID("EditorDockSpace");
+        if (resetLayout || !ImGui::DockBuilderGetNode(dockspace)) { BuildDefaultLayout(dockspace); resetLayout = false; }
+        ImGui::DockSpaceOverViewport(dockspace, ImGui::GetMainViewport());
+
+        if (ImGui::IsKeyPressed(ImGuiKey_F5, false)) setPlaying(!isPlaying);
+        if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_S)) saveScene(); // Cmd+S on macOS
+        if (!io.WantTextInput) {
+            if (ImGui::IsKeyPressed(ImGuiKey_Delete, false)) deleteSelected();
+            if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_D)) duplicateSelected();
         }
 
         if (ImGui::BeginMainMenuBar()) {
             if (ImGui::BeginMenu("File")) {
-                if (ImGui::MenuItem("Save Scene (scene.bge.json)")) {
-                    BGE::SceneSerializer s(activeScene);
-                    if (s.SerializeToJSON("scene.bge.json")) consoleLogs.push_back("[Serializer] Saved scene.bge.json");
+                if (ImGui::MenuItem("New Scene")) {
+                    setPlaying(false);
+                    activeScene.Clear();
+                    activeScene.SetName("UntitledScene");
+                    terrainSystem.Reset();
+                    session.Particles().Clear();
+                    selectedEntity = entt::null;
                 }
-                if (ImGui::MenuItem("Load Scene (scene.bge.json)")) {
-                    BGE::SceneSerializer s(activeScene);
-                    if (s.DeserializeFromJSON("scene.bge.json")) consoleLogs.push_back("[Serializer] Loaded scene.bge.json");
-                }
+                ImGui::SetNextItemWidth(260.0f);
+                ImGui::InputText("##ScenePath", scenePathBuf, sizeof(scenePathBuf));
+                if (ImGui::MenuItem("Save Scene", "Ctrl+S")) saveScene();
+                if (ImGui::MenuItem("Load Scene")) loadScene(scenePathBuf);
+                ImGui::Separator();
                 if (ImGui::MenuItem("Load Group 12 Crystals (ZnCl2, CdI2, HgCl2)")) {
                     struct CrystalSpec { const char* name; const char* path; float x; glm::vec4 col; };
                     CrystalSpec specs[3] = {
@@ -353,30 +456,20 @@ int main(int argc, char** argv) {
                     consoleLogs.push_back("[FractalCosmos] Spawned 13-body nested fractal orbit showcase!");
                 }
                 if (ImGui::MenuItem("Load Arena Wave Shooter Template")) {
-                    BGE::SceneSerializer s(activeScene);
-                    if (s.DeserializeFromJSON("Sandbox/ArenaWaveShooter/arena_wave_shooter.bge.json")) {
-                        BGE::PrefabSystem::InstantiatePrefab(activeScene, "Sandbox/ArenaWaveShooter/Prefabs/PlasmaBeacon.prefab.json", {-3.5f, 0.9f, -3.5f});
-                        BGE::PrefabSystem::InstantiatePrefab(activeScene, "Sandbox/ArenaWaveShooter/Prefabs/EnemyDrone.prefab.json", {4.5f, 0.5f, -4.0f});
-                        consoleLogs.push_back("[StarterTemplate] Loaded Arena Wave Shooter + Prefabs!");
+                    if (loadScene(BGE::ResolveAssetPath("Sandbox/ArenaWaveShooter/arena_wave_shooter.bge.json"))) log("[Arena] Press Play: WASD moves, Space fires, Left Shift dashes");
+                }
+                if (ImGui::MenuItem("Export WebAssembly / WebGL2 Build (WebBuild/)", nullptr, false, !isPlaying)) {
+                    // The build script preloads the exported folder and compiles with Emscripten.
+                    const auto data = BGE::ExportStandaloneGame(activeScene, &terrainSystem, "WebBuild/game", {});
+                    log("[WebExport] " + data.Message);
+                    if (data.Ok) {
+                        const int rc = std::system("bash Web/build_web.sh WebBuild/game");
+                        log(rc == 0 ? "[WebExport] Built WebBuild/index.html. Run: python3 -m http.server 8080 -d WebBuild"
+                                    : "[WebExport] Emscripten build failed (see the terminal). Install it with: brew install emscripten");
                     }
                 }
-                if (ImGui::MenuItem("Export WebAssembly / WebGL2 Build (WebBuild/)")) {
-                    fs::create_directories("WebBuild");
-                    BGE::SceneSerializer s(activeScene);
-                    s.SerializeToJSON("WebBuild/scene.bge.json");
-                    fs::copy_file("Web/shell.html", "WebBuild/index.html", fs::copy_options::overwrite_existing);
-                    int rc = std::system("bash Web/build_web.sh");
-                    consoleLogs.push_back(rc == 0 ? "[WebExport] Compiled WebBuild/index.html + .wasm!" : "[WebExport] Packaged WebBuild/ (install emcc via brew install emscripten to compile .wasm)");
-                }
-                if (ImGui::MenuItem("Export Standalone Build (ExportedGame/)")) {
-                    fs::create_directories("ExportedGame");
-                    BGE::SceneSerializer s(activeScene);
-                    s.SerializeToJSON("ExportedGame/scene.bge.json");
-                    if (fs::exists("build/BriansGamePlayer")) {
-                        fs::copy_file("build/BriansGamePlayer", "ExportedGame/BriansGamePlayer", fs::copy_options::overwrite_existing);
-                        consoleLogs.push_back("[Exporter] Exported standalone game to ExportedGame/BriansGamePlayer");
-                    }
-                }
+                if (ImGui::MenuItem("Export Standalone Build (ExportedGame/)", nullptr, false, !isPlaying))
+                    log("[Export] " + BGE::ExportStandaloneGame(activeScene, &terrainSystem, "ExportedGame", BGE::FindPlayerExecutable(options.Executable)).Message);
                 ImGui::EndMenu();
             }
             if (ImGui::BeginMenu("GameObject")) {
@@ -384,6 +477,25 @@ int main(int argc, char** argv) {
                     selectedEntity = activeScene.CreateEntity("Cube_Object");
                     activeScene.Registry().get<BGE::TransformComponent>(selectedEntity).Position = {0.0f, 3.0f, 0.0f};
                     activeScene.Registry().emplace<BGE::MeshRendererComponent>(selectedEntity);
+                }
+                for (const char* shape : {"Sphere", "Capsule"}) {
+                    if (!ImGui::MenuItem((std::string("Create ") + shape + " Entity").c_str())) continue;
+                    selectedEntity = activeScene.CreateEntity(std::string(shape) + "_Object");
+                    activeScene.Registry().get<BGE::TransformComponent>(selectedEntity).Position = {0.0f, 3.0f, 0.0f};
+                    activeScene.Registry().emplace<BGE::MeshRendererComponent>(selectedEntity).AssetPath = std::string("Primitives/") + shape;
+                }
+                if (ImGui::MenuItem("Create Empty Entity")) selectedEntity = activeScene.CreateEntity("Empty");
+                ImGui::Separator();
+                const bool hasSelection = selectedEntity != entt::null && activeScene.Registry().valid(selectedEntity);
+                if (ImGui::MenuItem("Duplicate", "Ctrl+D", false, hasSelection)) duplicateSelected();
+                if (ImGui::MenuItem("Delete", "Del", false, hasSelection)) deleteSelected();
+                ImGui::EndMenu();
+            }
+            if (ImGui::BeginMenu("Tools")) {
+                if (ImGui::MenuItem("Open BWGF 3D Modeler")) {
+                    std::string status;
+                    bge::ModelingToolLauncher::Launch(status);
+                    log("[Modeler] " + status);
                 }
                 ImGui::EndMenu();
             }
@@ -401,8 +513,11 @@ int main(int argc, char** argv) {
                 toggleItem("Terrain & Post-FX", showTerrainPostFx);
                 toggleItem("Profiler & Frame Debugger", showProfiler);
                 toggleItem("Console", showConsole);
-                ImGui::MenuItem("Room Planner", nullptr, &s_FurnishingsPanel.Visible);
+#if defined(BGE_HAS_BRIANS_FURNISHINGS)
+                ImGui::MenuItem("Room Planner", nullptr, &furnishingsPanel.Visible);
+#endif
                 ImGui::Separator();
+                if (ImGui::MenuItem("Reset Layout")) resetLayout = true;
                 if (ImGui::MenuItem("Show All Windows")) {
                     showHierarchy = showInspector = showViewport = showAssetBrowser = true;
                     showAiGenerator = showTerrainPostFx = showProfiler = showConsole = true;
@@ -418,19 +533,15 @@ int main(int argc, char** argv) {
                 ImGui::EndMenu();
             }
             ImGui::Separator();
-#ifdef BGE_HAS_FURNITURE_STUDIO
-            if (ImGui::Button("Furniture Studio")) furnitureStudio.Open();
-            ImGui::Separator();
+#if defined(BGE_HAS_FURNITURE_STUDIO)
+            if (ImGui::Button("Furniture Studio")) openStudio("");
 #endif
+            ImGui::Separator();
             if (ImGui::RadioButton("Move (W)", gizmoOp == ImGuizmo::TRANSLATE)) gizmoOp = ImGuizmo::TRANSLATE;
             if (ImGui::RadioButton("Rotate (E)", gizmoOp == ImGuizmo::ROTATE)) gizmoOp = ImGuizmo::ROTATE;
             if (ImGui::RadioButton("Scale (R)", gizmoOp == ImGuizmo::SCALE)) gizmoOp = ImGuizmo::SCALE;
             ImGui::Separator();
-            if (ImGui::Button(isPlaying ? "Stop" : "Play")) {
-                isPlaying = !isPlaying;
-                if (isPlaying) { physicsWorld.OnPlayStart(activeScene); audioEngine.OnPlayStart(activeScene); }
-                else { physicsWorld.OnPlayStop(activeScene); audioEngine.OnPlayStop(activeScene); }
-            }
+            if (ImGui::Button(isPlaying ? "Stop (F5)" : "Play (F5)")) setPlaying(!isPlaying);
             ImGui::EndMainMenuBar();
         }
 
@@ -441,11 +552,11 @@ int main(int argc, char** argv) {
             }
             if (ImGui::Begin("Scene Hierarchy", &showHierarchy)) {
         {
-            std::lock_guard<std::mutex> lock(activeScene.Mutex());
+            std::lock_guard lock(activeScene.Mutex());
             auto view = activeScene.Registry().view<BGE::TagComponent>();
             for (auto entity : view) {
                 const auto& tag = view.get<BGE::TagComponent>(entity).Tag;
-                if (ImGui::Selectable(tag.c_str(), selectedEntity == entity)) selectedEntity = entity;
+                if (ImGui::Selectable((tag + "##" + std::to_string(static_cast<uint32_t>(entity))).c_str(), selectedEntity == entity)) selectedEntity = entity;
             }
         }
             }
@@ -459,12 +570,15 @@ int main(int argc, char** argv) {
             }
             if (ImGui::Begin("Inspector", &showInspector)) {
         {
-            std::lock_guard<std::mutex> lock(activeScene.Mutex());
+            std::lock_guard lock(activeScene.Mutex());
             auto& reg = activeScene.Registry();
             if (selectedEntity != entt::null && reg.valid(selectedEntity)) {
                 auto& tag = reg.get<BGE::TagComponent>(selectedEntity).Tag;
                 char buf[256]; snprintf(buf, sizeof(buf), "%s", tag.c_str());
                 if (ImGui::InputText("Name", buf, sizeof(buf))) tag = buf;
+                auto& group = reg.get<BGE::TagComponent>(selectedEntity).Group;
+                char groupBuf[128]; snprintf(groupBuf, sizeof(groupBuf), "%s", group.c_str());
+                if (ImGui::InputText("Tag (Player, Enemy, ...)", groupBuf, sizeof(groupBuf))) group = groupBuf;
 
                 if (ImGui::Button("Save Entity as .prefab.json")) {
                     std::string pName = "Sandbox/ArenaWaveShooter/Prefabs/" + tag + ".prefab.json";
@@ -488,7 +602,7 @@ int main(int argc, char** argv) {
                         char pathBuf[512]; snprintf(pathBuf, sizeof(pathBuf), "%s", mc.AssetPath.c_str());
                         if (ImGui::InputText("GLB/glTF Path", pathBuf, sizeof(pathBuf))) mc.AssetPath = pathBuf;
                         if (ImGui::Button("Load PBR Mesh")) {
-                            auto mesh = mc.AssetPath.ends_with(".bdb") ? brians_engine::ddg::LoadBdbAsPbrMesh(mc.AssetPath) : BGE::GLBAssetLoader::LoadGLTFOrGLB(mc.AssetPath);
+                            auto mesh = BGE::LoadMeshAsset(mc.AssetPath);
                             mc.Loaded = mesh.Valid; mc.BaseColor = mesh.BaseColorFactor;
                             mc.Metallic = mesh.MetallicFactor; mc.Roughness = mesh.RoughnessFactor;
                             mc.HasAlbedoTex = mesh.AlbedoTexture.Valid; mc.HasNormalTex = mesh.NormalTexture.Valid; mc.HasSkin = mesh.Skeleton.HasSkin;
@@ -499,6 +613,7 @@ int main(int argc, char** argv) {
                         ImGui::ColorEdit4("Base Color", &mc.BaseColor.r);
                         ImGui::SliderFloat("Metallic", &mc.Metallic, 0.0f, 1.0f);
                         ImGui::SliderFloat("Roughness", &mc.Roughness, 0.05f, 1.0f);
+                        ImGui::DragFloat3("Emissive", &mc.Emissive.x, 0.02f, 0.0f, 20.0f);
 
                         if (mc.AssetPath.ends_with(".bdb")) {
                             static std::unordered_map<std::string, brians_engine::ddg::CrystalInspectorMetrics> s_CrystalCache;
@@ -535,6 +650,19 @@ int main(int argc, char** argv) {
                     reg.emplace<BGE::MeshRendererComponent>(selectedEntity);
                 }
 
+                if (reg.all_of<BGE::ScriptComponent>(selectedEntity)) {
+                    auto& sc = reg.get<BGE::ScriptComponent>(selectedEntity);
+                    if (ImGui::CollapsingHeader("Lua Script", ImGuiTreeNodeFlags_DefaultOpen)) {
+                        char luaBuf[512]; snprintf(luaBuf, sizeof(luaBuf), "%s", sc.ScriptPath.c_str());
+                        if (ImGui::InputText("Script (.lua)", luaBuf, sizeof(luaBuf))) sc.ScriptPath = luaBuf;
+                        ImGui::Checkbox("Active##Lua", &sc.Active);
+                        ImGui::SameLine();
+                        if (ImGui::Button("Remove##Lua")) reg.remove<BGE::ScriptComponent>(selectedEntity);
+                    }
+                } else if (ImGui::Button("+ Add Lua Script")) {
+                    reg.emplace<BGE::ScriptComponent>(selectedEntity);
+                }
+
                 if (reg.all_of<BGE::CSharpScriptComponent>(selectedEntity)) {
                     auto& cs = reg.get<BGE::CSharpScriptComponent>(selectedEntity);
                     if (ImGui::CollapsingHeader("C# (.NET) Behaviour", ImGuiTreeNodeFlags_DefaultOpen)) {
@@ -542,14 +670,8 @@ int main(int argc, char** argv) {
                         if (ImGui::InputText("Assembly (.dll)", dllBuf, sizeof(dllBuf))) cs.AssemblyPath = dllBuf;
                         char clsBuf[256]; snprintf(clsBuf, sizeof(clsBuf), "%s", cs.ClassName.c_str());
                         if (ImGui::InputText("Class Name", clsBuf, sizeof(clsBuf))) cs.ClassName = clsBuf;
-                        if (ImGui::Button("Init CoreCLR")) {
-                            std::string cfg = cs.AssemblyPath;
-                            if (cfg.ends_with(".dll")) cfg = cfg.substr(0, cfg.size() - 4) + ".runtimeconfig.json";
-                            csharpHost.InitializeRuntime(cfg);
-                            consoleLogs.push_back("[C#] " + csharpHost.GetStatus());
-                        }
-                        ImGui::TextWrapped("%s", csharpHost.GetStatus().c_str());
-                        ImGui::Checkbox("Active", &cs.Active);
+                        ImGui::TextWrapped("%s", session.CSharp().GetStatus().c_str());
+                        ImGui::Checkbox("Active##CSharp", &cs.Active);
                     }
                 } else if (ImGui::Button("+ Add C# Script")) {
                     reg.emplace<BGE::CSharpScriptComponent>(selectedEntity);
@@ -584,15 +706,12 @@ int main(int argc, char** argv) {
                 if (reg.all_of<BGE::AnimatorComponent>(selectedEntity)) {
                     auto& an = reg.get<BGE::AnimatorComponent>(selectedEntity);
                     if (ImGui::CollapsingHeader("Skeletal Animator", ImGuiTreeNodeFlags_DefaultOpen)) {
-                        const char* clips[] = { "Walk", "Idle" };
-                        int selectedClip = an.ClipIndex;
-                        if (ImGui::Combo("Animation Clip", &selectedClip, clips, 2) && selectedClip != an.ClipIndex) {
-                            an.PreviousClipIndex = an.ClipIndex;
-                            an.PreviousTime = an.CurrentTime;
-                            an.ClipIndex = selectedClip;
-                            an.ActiveClip = clips[selectedClip];
-                            an.CurrentTime = 0.0f;
-                            an.BlendElapsed = 0.0f;
+                        const auto* skeleton = viewportRenderer.GetEntitySkeleton(static_cast<uint32_t>(selectedEntity));
+                        if (ImGui::BeginCombo("Animation Clip", an.ActiveClip.c_str())) {
+                            // The renderer sees the new name and cross-fades to it.
+                            if (skeleton) for (const auto& clip : skeleton->Clips)
+                                if (ImGui::Selectable(clip.Name.c_str(), clip.Name == an.ActiveClip)) an.ActiveClip = clip.Name;
+                            ImGui::EndCombo();
                         }
                         ImGui::SliderFloat("Cross-Fade (s)", &an.BlendDuration, 0.05f, 1.5f);
                         ImGui::Checkbox("Show Skeleton Bone Gizmo", &showSkeletonGizmo);
@@ -609,9 +728,9 @@ int main(int argc, char** argv) {
                         if (ImGui::Combo("Preset", &st, "Fire\0Smoke\0Sparks\0")) pe.Style = static_cast<BGE::ParticleEmitterComponent::Preset>(st);
                         ImGui::SliderFloat("Emit Rate", &pe.EmitRate, 1.0f, 300.0f);
                         ImGui::SliderFloat("Lifetime", &pe.Lifetime, 0.2f, 5.0f);
-                        ImGui::SliderFloat("Speed", &pe.Speed, 0.2f, 10.0f);
+                        ImGui::SliderFloat("Speed##Particles", &pe.Speed, 0.2f, 10.0f);
                         ImGui::SliderFloat("Point Size", &pe.PointSize, 4.0f, 48.0f);
-                        ImGui::Checkbox("Active", &pe.Active);
+                        ImGui::Checkbox("Active##Particles", &pe.Active);
                     }
                 } else if (ImGui::Button("+ Add Particle Emitter")) { reg.emplace<BGE::ParticleEmitterComponent>(selectedEntity); }
 
@@ -623,7 +742,7 @@ int main(int argc, char** argv) {
                         ImGui::SliderFloat("Avoidance Radius", &na.AvoidanceRadius, 0.2f, 4.0f);
                         ImGui::Checkbox("Auto Patrol Waypoints", &na.AutoPatrol);
                         ImGui::Checkbox("Click Ground to Steer Agent", &clickToMoveMode);
-                        if (ImGui::Button("Re-Bake NavMesh Obstacles")) navMeshSystem.BakeObstacles(activeScene);
+                        if (ImGui::Button("Re-Bake NavMesh Obstacles")) session.NavMesh().BakeObstacles(activeScene);
                     }
                 } else if (ImGui::Button("+ Add NavMesh Agent")) { reg.emplace<BGE::NavAgentComponent>(selectedEntity); }
 
@@ -631,9 +750,19 @@ int main(int argc, char** argv) {
                     auto& rb = reg.get<BGE::RigidBodyComponent>(selectedEntity);
                     if (ImGui::CollapsingHeader("Jolt RigidBody", ImGuiTreeNodeFlags_DefaultOpen)) {
                         int typeIdx = static_cast<int>(rb.Type);
-                        if (ImGui::Combo("Motion Type", &typeIdx, "Static\0Dynamic\0"))
+                        if (ImGui::Combo("Motion Type", &typeIdx, "Static\0Dynamic\0Kinematic\0"))
                             rb.Type = static_cast<BGE::RigidBodyComponent::BodyType>(typeIdx);
-                        ImGui::DragFloat3("Box Half-Extents", &rb.BoxHalfExtents.x, 0.05f);
+                        ImGui::DragFloat3("Box Half-Extents", &rb.BoxHalfExtents.x, 0.05f, 0.01f, 1000.0f);
+                        if (ImGui::Button("Fit to Scale") && reg.all_of<BGE::TransformComponent>(selectedEntity))
+                            rb.BoxHalfExtents = glm::abs(reg.get<BGE::TransformComponent>(selectedEntity).Scale) * 0.5f;
+                        ImGui::DragFloat("Mass (kg)", &rb.Mass, 0.1f, 0.001f, 100000.0f);
+                        ImGui::SliderFloat("Friction", &rb.Friction, 0.0f, 1.5f);
+                        ImGui::SliderFloat("Bounciness", &rb.Restitution, 0.0f, 1.0f);
+                        ImGui::SliderFloat("Gravity Factor", &rb.GravityFactor, 0.0f, 2.0f);
+                        ImGui::Checkbox("Lock Rotation", &rb.LockRotation);
+                        ImGui::SameLine();
+                        ImGui::Checkbox("Trigger Only", &rb.IsSensor);
+                        if (isPlaying) ImGui::TextDisabled("Changes apply the next time you press Play");
                     }
                 } else if (ImGui::Button("+ Add RigidBody")) {
                     reg.emplace<BGE::RigidBodyComponent>(selectedEntity);
@@ -668,7 +797,7 @@ int main(int argc, char** argv) {
             ImGui::IsKeyDown(ImGuiKey_A), ImGui::IsKeyDown(ImGuiKey_D),
             ImGui::IsKeyDown(ImGuiKey_E), ImGui::IsKeyDown(ImGuiKey_Q)
         );
-        if (g_director_cam.IsEnabled() && g_cinema_sync.HasAsset() && !rmb) {
+        if (isPlaying && cinemaLive && g_director_cam.IsEnabled() && !rmb) {
             viewportRenderer.SetCameraPose(g_director_cam.GetCameraPosition(), g_director_cam.GetLookTarget());
         }
         g_spatial_bridge.UpdateFromScene(activeScene, viewportRenderer.GetCameraPosition(), viewportRenderer.GetCameraForward());
@@ -695,7 +824,7 @@ int main(int argc, char** argv) {
             showSkeletonGizmo, clickToMoveMode, hovered, vpPos, avail
         );
         {
-            std::lock_guard<std::mutex> lock(activeScene.Mutex());
+            std::lock_guard lock(activeScene.Mutex());
             auto& reg = activeScene.Registry();
             if (selectedEntity != entt::null && reg.valid(selectedEntity) && reg.all_of<BGE::TransformComponent>(selectedEntity)) {
                 auto& tc = reg.get<BGE::TransformComponent>(selectedEntity);
@@ -712,9 +841,11 @@ int main(int argc, char** argv) {
                 }
             }
         }
+#if defined(BGE_HAS_BRIANS_FURNISHINGS)
         ImGuizmo::SetOrthographic(false); ImGuizmo::SetDrawlist();
         ImGuizmo::SetRect(vpPos.x, vpPos.y, avail.x, avail.y);
-        s_FurnishingsPanel.RenderGizmoOverlay(viewportRenderer.GetViewMatrix(), viewportRenderer.GetProjectionMatrix(), activeScene, viewportRenderer);
+        furnishingsPanel.RenderGizmoOverlay(viewportRenderer.GetViewMatrix(), viewportRenderer.GetProjectionMatrix(), activeScene, viewportRenderer);
+#endif
             }
             ImGui::End();
         }
@@ -734,7 +865,15 @@ int main(int argc, char** argv) {
             ImGui::SameLine(); if (ImGui::RadioButton("2x2x2", s_SupercellDim == 2)) s_SupercellDim = 2;
             ImGui::SameLine(); if (ImGui::RadioButton("3x3x3", s_SupercellDim == 3)) s_SupercellDim = 3;
             ImGui::Separator();
-            for (const auto& entry : fs::directory_iterator(assetDir)) {
+            std::error_code dirError;
+            std::vector<fs::directory_entry> entries;
+            for (const auto& entry : fs::directory_iterator(assetDir, dirError)) entries.push_back(entry);
+            std::sort(entries.begin(), entries.end(), [](const auto& a, const auto& b) {
+                std::error_code ec;
+                const bool da = a.is_directory(ec), db = b.is_directory(ec);
+                return da != db ? da : a.path().filename() < b.path().filename();
+            });
+            for (const auto& entry : entries) {
                 std::string name = entry.path().filename().string();
                 if (name.starts_with(".") || name == "build") continue;
                 bool isDir = entry.is_directory();
@@ -773,7 +912,7 @@ int main(int argc, char** argv) {
                             }
                             auto& mc = activeScene.Registry().emplace<BGE::MeshRendererComponent>(e);
                             mc.AssetPath = fullPath;
-                            auto mesh = (ext == ".bdb") ? brians_engine::ddg::LoadBdbAsPbrMesh(fullPath) : BGE::GLBAssetLoader::LoadGLTFOrGLB(fullPath);
+                            auto mesh = BGE::LoadMeshAsset(fullPath);
                             if (mesh.Valid) {
                                 mc.Loaded = true; mc.BaseColor = mesh.BaseColorFactor;
                                 mc.HasAlbedoTex = mesh.AlbedoTexture.Valid;
@@ -794,8 +933,8 @@ int main(int argc, char** argv) {
                             auto pe = BGE::PrefabSystem::InstantiatePrefab(activeScene, fullPath, {0.0f, 1.2f, 0.0f});
                             if (pe != entt::null) { selectedEntity = pe; consoleLogs.push_back("[Prefab] Spawned " + name); }
                         } else if (name.ends_with(".bge.json")) {
-                            BGE::SceneSerializer s(activeScene);
-                            if (s.DeserializeFromJSON(fullPath)) consoleLogs.push_back("[AssetBrowser] Loaded scene: " + name);
+                            loadScene(fullPath);
+                            break; // the folder listing may be stale now
                         }
                     }
                 }
@@ -812,16 +951,18 @@ int main(int argc, char** argv) {
             }
             if (ImGui::Begin("AI Scene Generator", &showAiGenerator)) {
         {
-            ImGui::InputText("##AIPrompt", aiPromptBuf, sizeof(aiPromptBuf));
+            const bool entered = ImGui::InputText("##AIPrompt", aiPromptBuf, sizeof(aiPromptBuf), ImGuiInputTextFlags_EnterReturnsTrue);
             ImGui::SameLine();
-            if (ImGui::Button("Generate Scene") || (ImGui::IsItemFocused() && ImGui::IsKeyPressed(ImGuiKey_Enter))) {
-                httplib::Client cli("127.0.0.1", 8090);
-                std::string payload = std::string("{\"prompt\":\"") + aiPromptBuf + "\"}";
-                if (auto res = cli.Post("/api/ai/prompt", payload, "application/json")) {
-                    consoleLogs.push_back("[AI Generator] " + res->body);
+            if (ImGui::Button("Generate Scene") || entered) {
+                const std::string prompt = aiPromptBuf;
+                if (prompt.rfind("lua:", 0) == 0) {
+                    std::string error;
+                    log(session.Scripts().ExecuteSnippet(prompt.substr(4), &error) ? "[AI Generator] Ran Lua" : "[AI Generator] " + error);
+                } else {
+                    log("[AI Generator] " + BGE::SceneCommands::Execute(activeScene, prompt).Summary());
                 }
             }
-            ImGui::TextDisabled("Try: 'spawn 3 neon lights', 'build metallic tower', or 'lua:print(123)'");
+            ImGui::TextWrapped("%s, or 'lua:print(123)'", BGE::SceneCommands::Help());
         }
             }
             ImGui::End();
@@ -841,6 +982,15 @@ int main(int argc, char** argv) {
                 if (ImGui::Button("Scatter 250 Grass/Foliage")) { terrainSystem.ScatterFoliage(250); consoleLogs.push_back("[Terrain] Scattered 250 foliage instances"); }
                 ImGui::SameLine();
                 if (ImGui::Button("Clear Foliage")) terrainSystem.ClearFoliage();
+                if (ImGui::Button("Flatten Terrain")) terrainSystem.Reset();
+            }
+            if (ImGui::CollapsingHeader("Sun & Sky", ImGuiTreeNodeFlags_DefaultOpen)) {
+                auto& env = activeScene.Environment();
+                ImGui::DragFloat3("Light Direction", &env.LightDirection.x, 0.02f, -1.0f, 1.0f);
+                ImGui::ColorEdit3("Sun Color", &env.LightColor.r);
+                ImGui::SliderFloat("Sun Intensity", &env.LightIntensity, 0.0f, 5.0f);
+                ImGui::ColorEdit3("Ambient Light", &env.AmbientLight.r);
+                ImGui::Checkbox("Sun Shadows", &env.CastShadows);
             }
             if (ImGui::CollapsingHeader("Post-Processing (HDR / ACES / FXAA)", ImGuiTreeNodeFlags_DefaultOpen)) {
                 auto& pp = viewportRenderer.PostProcess();
@@ -871,11 +1021,12 @@ int main(int argc, char** argv) {
             ImGui::PlotLines("##FPSPlot", fpsHistory, 90, fpsOffset, nullptr, 0.0f, 144.0f, ImVec2(-1, 48));
             ImGui::Separator();
             ImGui::Text("Draw Calls: %u | Active Particles: %u", st.DrawCalls, st.ActiveParticles);
+            ImGui::Text("Shadow Pass:         %.3f ms", st.ShadowMs);
             ImGui::Text("Sky + Terrain Pass:  %.3f ms", st.SkyTerrainMs);
             ImGui::Text("Multi-Light PBR Pass:%.3f ms", st.PBRPassMs);
             ImGui::Text("Particle Pass:       %.3f ms", st.ParticlePassMs);
             ImGui::Text("HDR Post-FX Pass:    %.3f ms", st.PostFXMs);
-            ImGui::Text("NavMesh Walkable Cells: %d", navMeshSystem.GetWalkableCellCount());
+            ImGui::Text("NavMesh Walkable Cells: %d", session.NavMesh().GetWalkableCellCount());
         }
             }
             ImGui::End();
@@ -888,22 +1039,31 @@ int main(int argc, char** argv) {
             }
             if (ImGui::Begin("Console", &showConsole)) {
         for (const auto& line : consoleLogs) ImGui::TextUnformatted(line.c_str());
+        if (ImGui::GetScrollY() >= ImGui::GetScrollMaxY()) ImGui::SetScrollHereY(1.0f); // follow new output
             }
             ImGui::End();
         }
 
-            static BGE::AssetGenPanel s_AssetGenPanel;
-    BGE::SetupAndRenderAssetGenPanel(s_AssetGenPanel, activeScene, viewportRenderer);
-    s_FurnishingsPanel.OnImGuiRender(activeScene, viewportRenderer);
-    
+        BGE::SetupAndRenderAssetGenPanel(assetGenPanel, activeScene, viewportRenderer);
+#if defined(BGE_HAS_BRIANS_FURNISHINGS)
+        furnishingsPanel.OnImGuiRender(activeScene, viewportRenderer);
+#endif
+
         {
-            auto now = std::chrono::high_resolution_clock::now();
-            float dtMs = std::chrono::duration<float, std::milli>(now - s_LastFrameTime).count();
-            s_LastFrameTime = now;
+            const auto& st = viewportRenderer.GetStats();
             BGE::FrameProfileStats pStats{};
-            pStats.frameTimeMs = (dtMs > 0.01f && dtMs < 500.0f) ? dtMs : 16.67f;
-            s_ProfilerPanel.RecordFrame(pStats);
-            s_ProfilerPanel.OnImGuiRender();
+            pStats.frameTimeMs = dt * 1000.0f;
+            pStats.physicsTimeMs = isPlaying ? session.Timings().PhysicsMs : 0.0f;
+            pStats.scriptTimeMs = isPlaying ? session.Timings().ScriptMs : 0.0f;
+            pStats.shadowPassMs = st.ShadowMs;
+            pStats.pbrRenderMs = st.PBRPassMs;
+            pStats.postFxMs = st.PostFXMs;
+            pStats.drawCalls = st.DrawCalls;
+            pStats.triangleCount = st.Triangles;
+            pStats.activeEntities = static_cast<uint32_t>(activeScene.Registry().view<BGE::TagComponent>().size());
+            pStats.activeParticles = st.ActiveParticles;
+            profilerPanel.RecordFrame(pStats);
+            profilerPanel.OnImGuiRender();
         }
         g_cinema_panel.OnSpawnEnsembleCast = [&](const bge::cinema::CinemaSceneAsset& a) { bge::ai::CinemaNpcEcsSystem::SpawnEnsembleCast(activeScene, a); };
         g_cinema_panel.Render();
@@ -920,18 +1080,22 @@ int main(int argc, char** argv) {
             glfwGetFramebufferSize(window, &fb_w, &fb_h);
             g_viewport_streamer.CaptureFromActiveFramebuffer(fb_w, fb_h);
         }
+        frameLock.unlock();
+        if (options.Frames > 0 && frame + 1 >= options.Frames) {
+            saveScreenshot(display_w, display_h);
+            for (const auto& line : consoleLogs) std::cout << line << "\n";
+            break;
+        }
         glfwSwapBuffers(window);
     }
 
     aiBridge.Stop();
-    ImGui_ImplOpenGL3_Shutdown();
-    ImGui_ImplGlfw_Shutdown();
-    ImGui::DestroyContext();
-    glfwDestroyWindow(window);
-    glfwTerminate();
+    session.Stop();
     g_spatial_bridge.Stop();
     g_viewport_streamer.Stop();
     g_cinema_sync.Stop();
-        BriansEngine::AI::GenerativeGamingBridge::Get().Stop();
-return 0;
+    BriansEngine::AI::GenerativeGamingBridge::Get().Stop();
+    return 0;
 }
+
+} // namespace

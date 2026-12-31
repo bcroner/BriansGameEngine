@@ -22,7 +22,7 @@ flowchart TD
     subgraph Render["OpenGL 3.3+ Render Pipeline"]
         Shadow["2048x2048 Directional Shadow Pass"]
         HDR["HDR Floating-Point FBO (RGBA16F)<br/>Skybox + Terrain + PBR + Skinning + Particles"]
-        Post["Post-Processing Pass<br/>HDR Bloom + ACES Tone Mapping + FXAA"]
+        Post["Post-Processing Pass<br/>Gaussian Bloom + ACES Tone Mapping + FXAA"]
         Shadow --> HDR --> Post
     end
 
@@ -53,7 +53,7 @@ flowchart TD
 1. **Input & Editor Docking (`GLFW` + `Dear ImGui` + `ImGuizmo`)**:
    * Processes viewport fly-camera controls (`RMB + WASD`), 3D gizmo manipulation (`W/E/R`), terrain sculpting raycasts, and UI events.
 2. **Gameplay Scripting (`Lua 5.4` + `.NET CoreCLR`)**:
-   * When in `Play` mode, executes `OnUpdate(dt)` across active `ScriptComponent` (Lua) and `CSharpScriptComponent` (C#) entities.
+   * When in `Play` mode, runs `PlaySession::Update`, which calls `OnUpdate` across active `ScriptComponent` (Lua) and `CSharpScriptComponent` (C#) entities.
 3. **Simulation Step (`JoltPhysics`, `NavMeshSystem`, `AudioEngine`, `ParticleSystem`)**:
    * Steps rigid body dynamics, computes A* paths and crowd avoidance steering for `NavAgentComponent` entities, updates 3D spatial listener/source coordinates, and advances particle lifetimes.
 4. **Multi-Pass Rendering (`ViewportRenderer`)**:
@@ -61,4 +61,11 @@ flowchart TD
    * **Pass 2 (HDR Scene)**: Renders the procedural skybox, sculpted heightmap terrain, hardware-instanced foliage, GPU-skinned PBR meshes (with up to 8 dynamic Point/Spot lights), and additive point-sprite particles into a `GL_RGBA16F` target.
    * **Pass 3 (Post-FX)**: Applies bright-pass Gaussian bloom, ACES filmic tone mapping, and FXAA into the final `GL_RGBA8` output texture.
 5. **Asynchronous AI Bridge (`AIBridgeServer`)**:
-   * Runs on a background worker thread listening on `127.0.0.1:8090`, acquiring `Scene::Mutex()` whenever inspecting entities, spawning prefabs, or executing inline Lua commands.
+   * Runs on a background worker thread listening on `127.0.0.1:8090`, acquiring `Scene::Mutex()` whenever inspecting entities, spawning prefabs, or executing inline Lua commands. The main thread holds that lock for the whole frame, so requests are applied between frames.
+
+## Where Things Live
+
+* `Engine/Serialization/ComponentJson.cpp` is the only code that maps components to JSON. Scenes, prefabs and the Play/Stop snapshot all use it, so a new component is added there once.
+* `Engine/Gameplay/GameplayApi` holds everything a script can do. Lua and C# are thin layers over it. Changing the C# function table means changing `NativeApi` in both `CSharpHost.cpp` and `BGE/Engine.cs`.
+* `Engine/Gameplay/PlaySession` is the game loop shared by the editor and the standalone player.
+* Euler angles are applied X, then Y, then Z everywhere (rendering, Jolt, ImGuizmo, web).
