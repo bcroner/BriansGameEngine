@@ -993,19 +993,19 @@ events:
         - "/"
         - "/"
       CMAKE_FIND_ROOT_PATH: "/opt/homebrew/Cellar/emscripten/7.0.5/libexec/cache/sysroot;/opt/homebrew/Cellar/emscripten/7.0.5/libexec/cache/sysroot"
+...
+
+---
+events:
   -
     kind: "find-v1"
     backtrace:
-      - "/opt/homebrew/share/cmake/Modules/FindGit.cmake:111 (find_program)"
-      - "/opt/homebrew/share/cmake/Modules/FetchContent.cmake:1889 (find_package)"
-      - "/opt/homebrew/share/cmake/Modules/FetchContent.cmake:1622 (__FetchContent_populateSubbuild)"
-      - "/opt/homebrew/share/cmake/Modules/FetchContent.cmake:2160:EVAL:2 (__FetchContent_doPopulation)"
-      - "/opt/homebrew/share/cmake/Modules/FetchContent.cmake:2160 (cmake_language)"
-      - "/opt/homebrew/share/cmake/Modules/FetchContent.cmake:2401 (__FetchContent_Populate)"
-      - "CMakeLists.txt:30 (FetchContent_MakeAvailable)"
-    mode: "program"
-    variable: "GIT_EXECUTABLE"
-    description: "Git command line client"
+      - "/opt/homebrew/share/cmake/Modules/Platform/Emscripten.cmake:6 (find_file)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeSystemSpecificInformation.cmake:32 (include)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "file"
+    variable: "_EMSCRIPTEN_PLATFORM_MODULE"
+    description: "Path to a file."
     settings:
       SearchFramework: "FIRST"
       SearchAppBundle: "FIRST"
@@ -1015,28 +1015,12 @@ events:
       CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
       CMAKE_FIND_USE_INSTALL_PREFIX: true
     names:
-      - "git"
+      - "Platform/Emscripten.cmake"
     candidate_directories:
-      - "/opt/homebrew/bin/"
-      - "/opt/homebrew/sbin/"
-      - "/usr/local/bin/"
-      - "/System/Cryptexes/App/usr/bin/"
-      - "/usr/bin/"
-      - "/bin/"
-      - "/usr/sbin/"
-      - "/sbin/"
-      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/"
-      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/"
-      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/"
-      - "/pkg/env/global/bin/"
-      - "/bin/"
-      - "/sbin/"
+      - "/opt/homebrew/Cellar/emscripten/7.0.5/libexec/cmake/Modules/"
     searched_directories:
-      - "/opt/homebrew/bin/git"
-      - "/opt/homebrew/sbin/git"
-      - "/usr/local/bin/git"
-      - "/System/Cryptexes/App/usr/bin/git"
-    found: "/usr/bin/git"
+      - "/opt/homebrew/Cellar/emscripten/7.0.5/libexec/cmake/Modules/Platform.framework/Headers/Emscripten.cmake"
+    found: "/opt/homebrew/Cellar/emscripten/7.0.5/libexec/cmake/Modules/Platform/Emscripten.cmake"
     search_context:
       ENV{PATH}:
         - "/opt/homebrew/bin"
@@ -1055,120 +1039,20 @@ events:
       CMAKE_INSTALL_PREFIX: "/opt/homebrew/Cellar/emscripten/7.0.5/libexec/cache/sysroot"
       CMAKE_SYSTEM_PREFIX_PATH:
         - "/"
-        - "/"
-        - "/"
-      CMAKE_FIND_ROOT_PATH: "/opt/homebrew/Cellar/emscripten/7.0.5/libexec/cache/sysroot;/opt/homebrew/Cellar/emscripten/7.0.5/libexec/cache/sysroot;/opt/homebrew/Cellar/emscripten/7.0.5/libexec/cache/sysroot"
-  -
-    kind: "try_compile-v1"
-    backtrace:
-      - "/opt/homebrew/share/cmake/Modules/Internal/CheckSourceCompiles.cmake:84 (try_compile)"
-      - "/opt/homebrew/share/cmake/Modules/CheckCSourceCompiles.cmake:103 (cmake_check_source_compiles)"
-      - "/opt/homebrew/share/cmake/Modules/FindThreads.cmake:160 (check_c_source_compiles)"
-      - "/opt/homebrew/share/cmake/Modules/FindThreads.cmake:226 (_threads_check_libc)"
-      - "build-web/_deps/glfw-src/CMakeLists.txt:60 (find_package)"
-    checks:
-      - "Performing Test CMAKE_HAVE_LIBC_PTHREAD"
-    directories:
-      source: "/Users/briancroner/Documents/GitHub/BriansGameEngine/build-web/CMakeFiles/CMakeScratch/TryCompile-PaAjqj"
-      binary: "/Users/briancroner/Documents/GitHub/BriansGameEngine/build-web/CMakeFiles/CMakeScratch/TryCompile-PaAjqj"
-    cmakeVariables:
-      CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS: "/opt/homebrew/Cellar/emscripten/7.0.5/libexec/emscan-deps"
-      CMAKE_CXX_STDLIB_MODULES_JSON: ""
-      CMAKE_C_FLAGS: ""
-      CMAKE_C_FLAGS_DEBUG: "-g"
-      CMAKE_EXE_LINKER_FLAGS: ""
-      CMAKE_MODULE_PATH: "/opt/homebrew/Cellar/emscripten/7.0.5/libexec/cmake/Modules;/opt/homebrew/Cellar/emscripten/7.0.5/libexec/cmake/Modules;/opt/homebrew/Cellar/emscripten/7.0.5/libexec/cmake/Modules;/Users/briancroner/Documents/GitHub/BriansGameEngine/build-web/_deps/glfw-src/CMake/modules"
-    buildResult:
-      variable: "CMAKE_HAVE_LIBC_PTHREAD"
-      cached: true
-      stdout: |
-        Change Dir: '/Users/briancroner/Documents/GitHub/BriansGameEngine/build-web/CMakeFiles/CMakeScratch/TryCompile-PaAjqj'
-        
-        Run Build Command(s): /opt/homebrew/bin/cmake -E env VERBOSE=1 /usr/bin/make -f Makefile cmTC_44721/fast
-        /Library/Developer/CommandLineTools/usr/bin/make  -f CMakeFiles/cmTC_44721.dir/build.make CMakeFiles/cmTC_44721.dir/build
-        Building C object CMakeFiles/cmTC_44721.dir/src.c.o
-        /opt/homebrew/Cellar/emscripten/7.0.5/libexec/emcc -DCMAKE_HAVE_LIBC_PTHREAD   -MD -MT CMakeFiles/cmTC_44721.dir/src.c.o -MF CMakeFiles/cmTC_44721.dir/src.c.o.d -o CMakeFiles/cmTC_44721.dir/src.c.o -c /Users/briancroner/Documents/GitHub/BriansGameEngine/build-web/CMakeFiles/CMakeScratch/TryCompile-PaAjqj/src.c
-        shared:INFO: (Emscripten: Running sanity checks)
-        cache:INFO: generating system headers: sysroot_install.stamp... (this will be cached in "/opt/homebrew/Cellar/emscripten/7.0.5/libexec/cache/sysroot_install.stamp" for subsequent builds)
-        cache:INFO:  - ok
-        Linking C executable cmTC_44721.js
-        /opt/homebrew/bin/cmake -E cmake_link_script CMakeFiles/cmTC_44721.dir/link.txt --verbose=1
-        cache:INFO: generating system library: sysroot/lib/wasm32-emscripten/libGL-getprocaddr.a... (this will be cached in "/opt/homebrew/Cellar/emscripten/7.0.5/libexec/cache/sysroot/lib/wasm32-emscripten/libGL-getprocaddr.a" for subsequent builds)
-        system_libs:INFO: compiled 4 inputs in 0.20s
-        cache:INFO:  - ok
-        cache:INFO: generating system library: sysroot/lib/wasm32-emscripten/libal.a... (this will be cached in "/opt/homebrew/Cellar/emscripten/7.0.5/libexec/cache/sysroot/lib/wasm32-emscripten/libal.a" for subsequent builds)
-        system_libs:INFO: compiled 1 inputs in 0.12s
-        cache:INFO:  - ok
-        cache:INFO: generating system library: sysroot/lib/wasm32-emscripten/libhtml5.a... (this will be cached in "/opt/homebrew/Cellar/emscripten/7.0.5/libexec/cache/sysroot/lib/wasm32-emscripten/libhtml5.a" for subsequent builds)
-        system_libs:INFO: compiled 5 inputs in 0.19s
-        cache:INFO:  - ok
-        cache:INFO: generating system library: sysroot/lib/wasm32-emscripten/libstubs-debug.a... (this will be cached in "/opt/homebrew/Cellar/emscripten/7.0.5/libexec/cache/sysroot/lib/wasm32-emscripten/libstubs-debug.a" for subsequent builds)
-        system_libs:INFO: compiled 2 inputs in 0.18s
-        cache:INFO:  - ok
-        cache:INFO: generating system library: sysroot/lib/wasm32-emscripten/libnoexit.a... (this will be cached in "/opt/homebrew/Cellar/emscripten/7.0.5/libexec/cache/sysroot/lib/wasm32-emscripten/libnoexit.a" for subsequent builds)
-        system_libs:INFO: compiled 1 inputs in 0.13s
-        cache:INFO:  - ok
-        cache:INFO: generating system library: sysroot/lib/wasm32-emscripten/libc-debug.a... (this will be cached in "/opt/homebrew/Cellar/emscripten/7.0.5/libexec/cache/sysroot/lib/wasm32-emscripten/libc-debug.a" for subsequent builds)
-        system_libs:INFO: compiled 1075 inputs in 8.45s
-        cache:INFO:  - ok
-        cache:INFO: generating system library: sysroot/lib/wasm32-emscripten/libdlmalloc-debug.a... (this will be cached in "/opt/homebrew/Cellar/emscripten/7.0.5/libexec/cache/sysroot/lib/wasm32-emscripten/libdlmalloc-debug.a" for subsequent builds)
-        system_libs:INFO: compiled 2 inputs in 0.29s
-        cache:INFO:  - ok
-        cache:INFO: generating system library: sysroot/lib/wasm32-emscripten/libemcc.a... (this will be cached in "/opt/homebrew/Cellar/emscripten/7.0.5/libexec/cache/sysroot/lib/wasm32-emscripten/libemcc.a" for subsequent builds)
-        system_libs:INFO: compiled 7 inputs in 0.18s
-        cache:INFO:  - ok
-        cache:INFO: generating system library: sysroot/lib/wasm32-emscripten/libclang_rt.builtins.a... (this will be cached in "/opt/homebrew/Cellar/emscripten/7.0.5/libexec/cache/sysroot/lib/wasm32-emscripten/libclang_rt.builtins.a" for subsequent builds)
-        system_libs:INFO: compiled 156 inputs in 1.75s
-        cache:INFO:  - ok
-        cache:INFO: generating system library: sysroot/lib/wasm32-emscripten/libsockets.a... (this will be cached in "/opt/homebrew/Cellar/emscripten/7.0.5/libexec/cache/sysroot/lib/wasm32-emscripten/libsockets.a" for subsequent builds)
-        system_libs:INFO: compiled 27 inputs in 0.70s
-        cache:INFO:  - ok
-        /opt/homebrew/Cellar/emscripten/7.0.5/libexec/emcc @CMakeFiles/cmTC_44721.dir/objects1.rsp -o cmTC_44721.js
-        
-      exitCode: 0
-  -
-    kind: "try_compile-v1"
-    backtrace:
-      - "/opt/homebrew/share/cmake/Modules/CheckFunctionExists.cmake:144 (try_compile)"
-      - "build-web/_deps/glfw-src/src/CMakeLists.txt:69 (check_function_exists)"
-    checks:
-      - "Looking for memfd_create"
-    directories:
-      source: "/Users/briancroner/Documents/GitHub/BriansGameEngine/build-web/CMakeFiles/CMakeScratch/TryCompile-MJKsgt"
-      binary: "/Users/briancroner/Documents/GitHub/BriansGameEngine/build-web/CMakeFiles/CMakeScratch/TryCompile-MJKsgt"
-    cmakeVariables:
-      CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS: "/opt/homebrew/Cellar/emscripten/7.0.5/libexec/emscan-deps"
-      CMAKE_CXX_STDLIB_MODULES_JSON: ""
-      CMAKE_C_FLAGS: ""
-      CMAKE_C_FLAGS_DEBUG: "-g"
-      CMAKE_EXE_LINKER_FLAGS: ""
-      CMAKE_MODULE_PATH: "/opt/homebrew/Cellar/emscripten/7.0.5/libexec/cmake/Modules;/opt/homebrew/Cellar/emscripten/7.0.5/libexec/cmake/Modules;/opt/homebrew/Cellar/emscripten/7.0.5/libexec/cmake/Modules;/Users/briancroner/Documents/GitHub/BriansGameEngine/build-web/_deps/glfw-src/CMake/modules"
-    buildResult:
-      variable: "HAVE_MEMFD_CREATE"
-      cached: true
-      stdout: |
-        Change Dir: '/Users/briancroner/Documents/GitHub/BriansGameEngine/build-web/CMakeFiles/CMakeScratch/TryCompile-MJKsgt'
-        
-        Run Build Command(s): /opt/homebrew/bin/cmake -E env VERBOSE=1 /usr/bin/make -f Makefile cmTC_b537b/fast
-        /Library/Developer/CommandLineTools/usr/bin/make  -f CMakeFiles/cmTC_b537b.dir/build.make CMakeFiles/cmTC_b537b.dir/build
-        Building C object CMakeFiles/cmTC_b537b.dir/CheckFunctionExists.c.o
-        /opt/homebrew/Cellar/emscripten/7.0.5/libexec/emcc -DCHECK_FUNCTION_EXISTS=memfd_create   -MD -MT CMakeFiles/cmTC_b537b.dir/CheckFunctionExists.c.o -MF CMakeFiles/cmTC_b537b.dir/CheckFunctionExists.c.o.d -o CMakeFiles/cmTC_b537b.dir/CheckFunctionExists.c.o -c /Users/briancroner/Documents/GitHub/BriansGameEngine/build-web/CMakeFiles/CMakeScratch/TryCompile-MJKsgt/CheckFunctionExists.c
-        Linking C executable cmTC_b537b.js
-        /opt/homebrew/bin/cmake -E cmake_link_script CMakeFiles/cmTC_b537b.dir/link.txt --verbose=1
-        wasm-ld: error: CMakeFiles/cmTC_b537b.dir/CheckFunctionExists.c.o: undefined symbol: memfd_create
-        emcc: error: '/opt/homebrew/opt/emscripten/libexec/llvm/bin/wasm-ld -o cmTC_b537b.wasm /var/folders/0p/54qxkk2962xc_5781r037fqr0000gn/T/tmpmtvw7s9elibemscripten_js_symbols.so -Bstatic --strip-debug --export=__rodata_start --export=__rodata_end --export=emscripten_stack_get_end --export=emscripten_stack_get_free --export=emscripten_stack_get_base --export=emscripten_stack_get_current --export=emscripten_stack_init --export=_emscripten_stack_alloc --export=setThrew --export=__wasm_call_ctors --export=_emscripten_stack_restore --export-if-defined=__start_em_asm --export-if-defined=__stop_em_asm --export-if-defined=__start_em_lib_deps --export-if-defined=__stop_em_lib_deps --export-if-defined=__start_em_js --export-if-defined=__stop_em_js --export-if-defined=__start_em_embind --export-if-defined=__stop_em_embind --export-if-defined=main --export-if-defined=__main_argc_argv --export-if-defined=fflush --export-table -z stack-size=65536 --no-growable-memory --initial-heap=16777216 --no-entry --stack-first --table-base=1 CMakeFiles/cmTC_b537b.dir/CheckFunctionExists.c.o -L/opt/homebrew/Cellar/emscripten/7.0.5/libexec/cache/sysroot/lib/wasm32-emscripten -L/opt/homebrew/Cellar/emscripten/7.0.5/libexec/src/lib -lGL-getprocaddr -lal -lhtml5 -lstubs-debug -lnoexit -lc-debug -ldlmalloc-debug -lemcc -lclang_rt.builtins -lsockets -mllvm -combiner-global-alias-analysis=false -mllvm -enable-emscripten-sjlj -mllvm -disable-lsr' failed (returned 1)
-        /opt/homebrew/Cellar/emscripten/7.0.5/libexec/emcc @CMakeFiles/cmTC_b537b.dir/objects1.rsp -o cmTC_b537b.js
-        make[1]: *** [cmTC_b537b.js] Error 1
-        make: *** [cmTC_b537b/fast] Error 2
-        
-      exitCode: 2
+      CMAKE_FIND_ROOT_PATH: "/opt/homebrew/Cellar/emscripten/7.0.5/libexec/cache/sysroot"
+...
+
+---
+events:
   -
     kind: "find-v1"
     backtrace:
-      - "build-web/_deps/glfw-src/src/CMakeLists.txt:74 (find_program)"
-    mode: "program"
-    variable: "WAYLAND_SCANNER_EXECUTABLE"
-    description: "Path to a program."
+      - "/opt/homebrew/share/cmake/Modules/Platform/Emscripten.cmake:6 (find_file)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeSystemSpecificInformation.cmake:32 (include)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "file"
+    variable: "_EMSCRIPTEN_PLATFORM_MODULE"
+    description: "Path to a file."
     settings:
       SearchFramework: "FIRST"
       SearchAppBundle: "FIRST"
@@ -1178,38 +1062,12 @@ events:
       CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
       CMAKE_FIND_USE_INSTALL_PREFIX: true
     names:
-      - "wayland-scanner"
+      - "Platform/Emscripten.cmake"
     candidate_directories:
-      - "/opt/homebrew/bin/"
-      - "/opt/homebrew/sbin/"
-      - "/usr/local/bin/"
-      - "/System/Cryptexes/App/usr/bin/"
-      - "/usr/bin/"
-      - "/bin/"
-      - "/usr/sbin/"
-      - "/sbin/"
-      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/"
-      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/"
-      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/"
-      - "/pkg/env/global/bin/"
-      - "/bin/"
-      - "/sbin/"
+      - "/opt/homebrew/Cellar/emscripten/7.0.5/libexec/cmake/Modules/"
     searched_directories:
-      - "/opt/homebrew/bin/wayland-scanner"
-      - "/opt/homebrew/sbin/wayland-scanner"
-      - "/usr/local/bin/wayland-scanner"
-      - "/System/Cryptexes/App/usr/bin/wayland-scanner"
-      - "/usr/bin/wayland-scanner"
-      - "/bin/wayland-scanner"
-      - "/usr/sbin/wayland-scanner"
-      - "/sbin/wayland-scanner"
-      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/wayland-scanner"
-      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/wayland-scanner"
-      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/wayland-scanner"
-      - "/pkg/env/global/bin/wayland-scanner"
-      - "/bin/wayland-scanner"
-      - "/sbin/wayland-scanner"
-    found: false
+      - "/opt/homebrew/Cellar/emscripten/7.0.5/libexec/cmake/Modules/Platform.framework/Headers/Emscripten.cmake"
+    found: "/opt/homebrew/Cellar/emscripten/7.0.5/libexec/cmake/Modules/Platform/Emscripten.cmake"
     search_context:
       ENV{PATH}:
         - "/opt/homebrew/bin"
@@ -1228,7 +1086,5 @@ events:
       CMAKE_INSTALL_PREFIX: "/opt/homebrew/Cellar/emscripten/7.0.5/libexec/cache/sysroot"
       CMAKE_SYSTEM_PREFIX_PATH:
         - "/"
-        - "/"
-        - "/"
-      CMAKE_FIND_ROOT_PATH: "/opt/homebrew/Cellar/emscripten/7.0.5/libexec/cache/sysroot;/opt/homebrew/Cellar/emscripten/7.0.5/libexec/cache/sysroot;/opt/homebrew/Cellar/emscripten/7.0.5/libexec/cache/sysroot"
+      CMAKE_FIND_ROOT_PATH: "/opt/homebrew/Cellar/emscripten/7.0.5/libexec/cache/sysroot"
 ...

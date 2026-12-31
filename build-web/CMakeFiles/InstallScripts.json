@@ -1,0 +1,10 @@
+{
+	"InstallScripts" : 
+	[
+		"/Users/briancroner/Documents/GitHub/BriansGameEngine/build-web/cmake_install.cmake",
+		"/Users/briancroner/Documents/GitHub/BriansGameEngine/build-web/_deps/glm-build/cmake_install.cmake",
+		"/Users/briancroner/Documents/GitHub/BriansGameEngine/build-web/_deps/glm-build/glm/cmake_install.cmake",
+		"/Users/briancroner/Documents/GitHub/BriansGameEngine/build-web/_deps/json-build/cmake_install.cmake"
+	],
+	"Parallel" : false
+}

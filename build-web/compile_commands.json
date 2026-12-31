@@ -1,0 +1,14 @@
+[
+{
+  "directory": "/Users/briancroner/Documents/GitHub/BriansGameEngine/build-web",
+  "command": "/opt/homebrew/Cellar/emscripten/7.0.5/libexec/em++  @CMakeFiles/BriansGamePlayer.dir/includes_CXX.rsp -O3 -DNDEBUG -std=gnu++20 -o CMakeFiles/BriansGamePlayer.dir/Web/main_web.cpp.o -c /Users/briancroner/Documents/GitHub/BriansGameEngine/Web/main_web.cpp",
+  "file": "/Users/briancroner/Documents/GitHub/BriansGameEngine/Web/main_web.cpp",
+  "output": "CMakeFiles/BriansGamePlayer.dir/Web/main_web.cpp.o"
+},
+{
+  "directory": "/Users/briancroner/Documents/GitHub/BriansGameEngine/build-web/_deps/glm-build/glm",
+  "command": "/opt/homebrew/Cellar/emscripten/7.0.5/libexec/em++  @CMakeFiles/glm.dir/includes_CXX.rsp -O3 -DNDEBUG -std=c++20 -Wno-c++98-compat -Wno-c++98-compat-pedantic -o CMakeFiles/glm.dir/detail/glm.cpp.o -c /Users/briancroner/Documents/GitHub/BriansGameEngine/build/_deps/glm-src/glm/detail/glm.cpp",
+  "file": "/Users/briancroner/Documents/GitHub/BriansGameEngine/build/_deps/glm-src/glm/detail/glm.cpp",
+  "output": "_deps/glm-build/glm/CMakeFiles/glm.dir/detail/glm.cpp.o"
+}
+]

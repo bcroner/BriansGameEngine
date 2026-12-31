@@ -19,7 +19,7 @@
     ]
   },
   "meshRenderer": {
-    "mesh": "Primitives/Sphere",
+    "mesh": "/Sandbox/GeneratedAssets/cyber_interceptor.bdb",
     "albedo": [
       0.95,
       0.22,

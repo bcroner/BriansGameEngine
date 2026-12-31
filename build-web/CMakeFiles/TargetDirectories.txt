@@ -1,0 +1,10 @@
+/Users/briancroner/Documents/GitHub/BriansGameEngine/build-web/CMakeFiles/BriansGamePlayer.dir
+/Users/briancroner/Documents/GitHub/BriansGameEngine/build-web/CMakeFiles/edit_cache.dir
+/Users/briancroner/Documents/GitHub/BriansGameEngine/build-web/CMakeFiles/rebuild_cache.dir
+/Users/briancroner/Documents/GitHub/BriansGameEngine/build-web/_deps/glm-build/CMakeFiles/edit_cache.dir
+/Users/briancroner/Documents/GitHub/BriansGameEngine/build-web/_deps/glm-build/CMakeFiles/rebuild_cache.dir
+/Users/briancroner/Documents/GitHub/BriansGameEngine/build-web/_deps/glm-build/glm/CMakeFiles/glm.dir
+/Users/briancroner/Documents/GitHub/BriansGameEngine/build-web/_deps/glm-build/glm/CMakeFiles/edit_cache.dir
+/Users/briancroner/Documents/GitHub/BriansGameEngine/build-web/_deps/glm-build/glm/CMakeFiles/rebuild_cache.dir
+/Users/briancroner/Documents/GitHub/BriansGameEngine/build-web/_deps/json-build/CMakeFiles/edit_cache.dir
+/Users/briancroner/Documents/GitHub/BriansGameEngine/build-web/_deps/json-build/CMakeFiles/rebuild_cache.dir

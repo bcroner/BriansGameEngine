@@ -262,8 +262,10 @@ CMAKE_STRIP:FILEPATH=/usr/bin/strip
 //Path to a program.
 CMAKE_TAPI:FILEPATH=CMAKE_TAPI-NOTFOUND
 
-//The CMake toolchain file
-CMAKE_TOOLCHAIN_FILE:FILEPATH=/opt/homebrew/Cellar/emscripten/7.0.5/libexec/cmake/Modules/Platform/Emscripten.cmake
+//Path to a CMake toolchain file, read early in the CMake run,
+// that specifies the compilers, toolchain utilities, and target-platform
+// information used when cross-compiling.
+CMAKE_TOOLCHAIN_FILE:UNINITIALIZED=/opt/homebrew/Cellar/emscripten/7.0.5/libexec/cmake/Modules/Platform/Emscripten.cmake
 
 //If this value is on, makefiles will be generated without the
 // .SILENT directive, and all commands will be echoed to the console
@@ -288,60 +290,123 @@ FETCHCONTENT_FULLY_DISCONNECTED:BOOL=OFF
 //Enables QUIET option for all content population
 FETCHCONTENT_QUIET:BOOL=ON
 
-//When not empty, overrides where to find pre-populated content
-// for glfw
-FETCHCONTENT_SOURCE_DIR_GLFW:PATH=
+FETCHCONTENT_SOURCE_DIR_GLM:PATH=/Users/briancroner/Documents/GitHub/BriansGameEngine/build/_deps/glm-src
+
+FETCHCONTENT_SOURCE_DIR_JSON:PATH=/Users/briancroner/Documents/GitHub/BriansGameEngine/build/_deps/json-src
 
 //Enables UPDATE_DISCONNECTED behavior for all content population
 FETCHCONTENT_UPDATES_DISCONNECTED:BOOL=OFF
 
-//Enables UPDATE_DISCONNECTED behavior just for population of glfw
-FETCHCONTENT_UPDATES_DISCONNECTED_GLFW:BOOL=OFF
+//Generate the install target
+GLM_BUILD_INSTALL:BOOL=OFF
 
-//Git command line client
-GIT_EXECUTABLE:FILEPATH=/usr/bin/git
+//Build dynamic/static library
+GLM_BUILD_LIBRARY:BOOL=ON
+
+//Build the test programs
+GLM_BUILD_TESTS:BOOL=OFF
+
+//Disable platform, compiler, arch and C++ language detection
+GLM_DISABLE_AUTO_DETECTION:BOOL=OFF
+
+//Enable C++ 11
+GLM_ENABLE_CXX_11:BOOL=OFF
+
+//Enable C++ 14
+GLM_ENABLE_CXX_14:BOOL=OFF
+
+//Enable C++ 17
+GLM_ENABLE_CXX_17:BOOL=OFF
+
+//Enable C++ 20
+GLM_ENABLE_CXX_20:BOOL=OFF
+
+//Enable C++ 98
+GLM_ENABLE_CXX_98:BOOL=OFF
+
+//Enable fast math optimizations
+GLM_ENABLE_FAST_MATH:BOOL=OFF
+
+//Enable language extensions
+GLM_ENABLE_LANG_EXTENSIONS:BOOL=OFF
+
+//Enable AVX optimizations
+GLM_ENABLE_SIMD_AVX:BOOL=OFF
+
+//Enable AVX2 optimizations
+GLM_ENABLE_SIMD_AVX2:BOOL=OFF
+
+//Enable SSE2 optimizations
+GLM_ENABLE_SIMD_SSE2:BOOL=OFF
+
+//Enable SSE3 optimizations
+GLM_ENABLE_SIMD_SSE3:BOOL=OFF
+
+//Enable SSE 4.1 optimizations
+GLM_ENABLE_SIMD_SSE4_1:BOOL=OFF
+
+//Enable SSE 4.2 optimizations
+GLM_ENABLE_SIMD_SSE4_2:BOOL=OFF
+
+//Enable SSSE3 optimizations
+GLM_ENABLE_SIMD_SSSE3:BOOL=OFF
+
+//Force 'pure' instructions
+GLM_FORCE_PURE:BOOL=OFF
+
+//Build the unit tests when BUILD_TESTING is enabled.
+JSON_BuildTests:BOOL=OFF
+
+//Enable CI build targets.
+JSON_CI:BOOL=OFF
+
+//Use extended diagnostic messages.
+JSON_Diagnostics:BOOL=OFF
+
+//Disable default integer enum serialization.
+JSON_DisableEnumSerialization:BOOL=OFF
+
+//Place use-defined string literals in the global namespace.
+JSON_GlobalUDLs:BOOL=ON
+
+//Enable implicit conversions.
+JSON_ImplicitConversions:BOOL=ON
+
+//Install CMake targets during install step.
+JSON_Install:BOOL=OFF
+
+//Enable legacy discarded value comparison.
+JSON_LegacyDiscardedValueComparison:BOOL=OFF
+
+//Use non-amalgamated version of the library.
+JSON_MultipleHeaders:BOOL=ON
+
+//Include as system headers (skip for clang-tidy).
+JSON_SystemInclude:BOOL=OFF
 
 //Value Computed by CMake
-GLFW_BINARY_DIR:STATIC=/Users/briancroner/Documents/GitHub/BriansGameEngine/build-web/_deps/glfw-build
-
-//Build the GLFW documentation
-GLFW_BUILD_DOCS:BOOL=ON
-
-//Build the GLFW example programs
-GLFW_BUILD_EXAMPLES:BOOL=OFF
-
-//Build the GLFW test programs
-GLFW_BUILD_TESTS:BOOL=OFF
-
-//Build support for Wayland
-GLFW_BUILD_WAYLAND:BOOL=ON
-
-//Build support for X11
-GLFW_BUILD_X11:BOOL=ON
-
-//Generate installation target
-GLFW_INSTALL:BOOL=ON
+glm_BINARY_DIR:STATIC=/Users/briancroner/Documents/GitHub/BriansGameEngine/build-web/_deps/glm-build
 
 //Value Computed by CMake
-GLFW_IS_TOP_LEVEL:STATIC=OFF
-
-//Library type override for GLFW (SHARED, STATIC, OBJECT, or empty
-// to follow BUILD_SHARED_LIBS)
-GLFW_LIBRARY_TYPE:STRING=
+glm_IS_TOP_LEVEL:STATIC=OFF
 
 //Value Computed by CMake
-GLFW_SOURCE_DIR:STATIC=/Users/briancroner/Documents/GitHub/BriansGameEngine/build-web/_deps/glfw-src
+glm_SOURCE_DIR:STATIC=/Users/briancroner/Documents/GitHub/BriansGameEngine/build/_deps/glm-src
 
-//Path to a program.
-WAYLAND_SCANNER_EXECUTABLE:FILEPATH=WAYLAND_SCANNER_EXECUTABLE-NOTFOUND
+//Value Computed by CMake
+nlohmann_json_BINARY_DIR:STATIC=/Users/briancroner/Documents/GitHub/BriansGameEngine/build-web/_deps/json-build
+
+//Value Computed by CMake
+nlohmann_json_IS_TOP_LEVEL:STATIC=OFF
+
+//Value Computed by CMake
+nlohmann_json_SOURCE_DIR:STATIC=/Users/briancroner/Documents/GitHub/BriansGameEngine/build/_deps/json-src
 
 
 ########################
 # INTERNAL cache entries
 ########################
 
-//Build shared libraries
-BUILD_SHARED_LIBS:INTERNAL=OFF
 //ADVANCED property for variable: CMAKE_ADDR2LINE
 CMAKE_ADDR2LINE-ADVANCED:INTERNAL=1
 //This is the directory where this CMakeCache.txt was created
@@ -413,8 +478,6 @@ CMAKE_GENERATOR_INSTANCE:INTERNAL=
 CMAKE_GENERATOR_PLATFORM:INTERNAL=
 //Name of generator toolset.
 CMAKE_GENERATOR_TOOLSET:INTERNAL=
-//Test CMAKE_HAVE_LIBC_PTHREAD
-CMAKE_HAVE_LIBC_PTHREAD:INTERNAL=1
 //Source directory with the top level CMakeLists.txt file for this
 // project
 CMAKE_HOME_DIRECTORY:INTERNAL=/Users/briancroner/Documents/GitHub/BriansGameEngine
@@ -467,7 +530,7 @@ CMAKE_MODULE_LINKER_FLAGS_RELEASE-ADVANCED:INTERNAL=1
 //ADVANCED property for variable: CMAKE_MODULE_LINKER_FLAGS_RELWITHDEBINFO
 CMAKE_MODULE_LINKER_FLAGS_RELWITHDEBINFO-ADVANCED:INTERNAL=1
 //number of local generators
-CMAKE_NUMBER_OF_MAKEFILES:INTERNAL=3
+CMAKE_NUMBER_OF_MAKEFILES:INTERNAL=4
 //ADVANCED property for variable: CMAKE_OBJCOPY
 CMAKE_OBJCOPY-ADVANCED:INTERNAL=1
 //ADVANCED property for variable: CMAKE_OBJDUMP
@@ -516,19 +579,7 @@ CMAKE_VERBOSE_MAKEFILE-ADVANCED:INTERNAL=1
 CMAKE_WARN_DEPRECATED:INTERNAL=ON
 //If true, we are targeting Emscripten output.
 EMSCRIPTEN:INTERNAL=1
-//Details about finding Threads
-FIND_PACKAGE_MESSAGE_DETAILS_Threads:INTERNAL=[TRUE][v()]
-//ADVANCED property for variable: GIT_EXECUTABLE
-GIT_EXECUTABLE-ADVANCED:INTERNAL=1
-//Have function memfd_create
-HAVE_MEMFD_CREATE:INTERNAL=
-TARGET_HELLO_WORLD:INTERNAL=OFF
-TARGET_PERFORMANCE_TEST:INTERNAL=OFF
-TARGET_SAMPLES:INTERNAL=OFF
-TARGET_UNIT_TESTS:INTERNAL=OFF
-TARGET_VIEWER:INTERNAL=OFF
-TINYGLTF_HEADER_ONLY:INTERNAL=ON
-TINYGLTF_INSTALL:INTERNAL=OFF
+NLOHMANN_JSON_CONFIG_INSTALL_DIR:INTERNAL=share/cmake/nlohmann_json
 //CMAKE_INSTALL_PREFIX during last run
 _GNUInstallDirs_LAST_CMAKE_INSTALL_PREFIX:INTERNAL=/opt/homebrew/Cellar/emscripten/7.0.5/libexec/cache/sysroot
 

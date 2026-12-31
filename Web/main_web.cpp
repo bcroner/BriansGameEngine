@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <cmath>
+#include <algorithm>
 #include <fstream>
 #include <string>
 #include <vector>
@@ -33,25 +34,42 @@ struct WebEntity {
     glm::vec3 position{0.0f};
     glm::vec3 rotationDeg{0.0f};
     glm::vec3 scale{1.0f};
+    glm::vec3 velocity{0.0f};
     glm::vec3 albedo{0.75f};
     glm::vec3 emissive{0.0f};
+    float radius = 0.6f;
+    float lifeTime = -1.0f;
+    int hp = 1;
+    bool alive = true;
 };
 
 static GLFWwindow* g_Window = nullptr;
 static GLuint g_Program = 0;
 static std::unordered_map<std::string, GpuMesh> g_Meshes;
 static std::vector<WebEntity> g_Entities;
+static std::string g_CurrentScenePath = "/Sandbox/ArenaWaveShooter/ArenaWaveShooter.bge.json";
+
 static glm::vec3 g_AmbientLight{0.14f, 0.18f, 0.26f};
 static glm::vec3 g_LightDir{-0.45f, -0.85f, -0.35f};
 static glm::vec3 g_LightColor{1.0f, 0.96f, 0.90f};
 static float g_LightIntensity = 2.0f;
 
 static float g_Time = 0.0f;
-static float g_CamYaw = 0.45f;
-static float g_CamPitch = 0.48f;
-static float g_CamDist = 26.0f;
+static float g_CamYaw = 0.35f;
+static float g_CamPitch = 0.56f;
+static float g_CamDist = 28.0f;
 static bool g_Dragging = false;
 static double g_LastX = 0.0, g_LastY = 0.0;
+
+// Live Playable Arena Physics & Wave State
+static glm::vec3 g_PlayerFacing{0.0f, 0.0f, -1.0f};
+static float g_FireCooldown = 0.0f;
+static float g_DashCooldown = 0.0f;
+static float g_SpawnTimer = 1.0f;
+static int g_Wave = 1;
+static int g_DronesToSpawn = 4;
+static int g_Score = 0;
+static int g_PlayerHP = 100;
 
 static const char* kVertSrc = R"(#version 300 es
 layout(location = 0) in vec3 aPos;
@@ -105,13 +123,6 @@ static GLuint CompileShader(GLenum type, const char* src) {
     GLuint s = glCreateShader(type);
     glShaderSource(s, 1, &src, nullptr);
     glCompileShader(s);
-    GLint ok = 0;
-    glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
-    if (!ok) {
-        char log[512];
-        glGetShaderInfoLog(s, 512, nullptr, log);
-        std::printf("[BGE WebGL2] Shader error: %s\n", log);
-    }
     return s;
 }
 
@@ -122,7 +133,6 @@ static GpuMesh UploadMesh(const std::vector<float>& interleavedPosNorm, const st
     glBindVertexArray(m.vao);
     glBindBuffer(GL_ARRAY_BUFFER, m.vbo);
     glBufferData(GL_ARRAY_BUFFER, interleavedPosNorm.size() * sizeof(float), interleavedPosNorm.data(), GL_STATIC_DRAW);
-
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float), (void*)0);
     glEnableVertexAttribArray(0);
     glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float), (void*)(3 * sizeof(float)));
@@ -192,10 +202,7 @@ static bool LoadBdbMesh(const std::string& path) {
     if (!f.is_open()) return false;
 
     std::vector<uint8_t> buf((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
-    if (buf.size() < 20 || std::memcmp(buf.data(), "BDB1", 4) != 0) {
-        std::printf("[BGE WebGL2] Invalid BDB1 header in %s\n", path.c_str());
-        return false;
-    }
+    if (buf.size() < 20 || std::memcmp(buf.data(), "BDB1", 4) != 0) return false;
 
     uint32_t vertCount = 0, triCount = 0;
     std::memcpy(&vertCount, buf.data() + 8, 4);
@@ -215,14 +222,10 @@ static bool LoadBdbMesh(const std::string& path) {
 
     std::vector<glm::vec3> normals(vertCount, glm::vec3(0.0f));
     for (uint32_t t = 0; t < triCount; ++t) {
-        uint32_t i0 = indices[t * 3 + 0];
-        uint32_t i1 = indices[t * 3 + 1];
-        uint32_t i2 = indices[t * 3 + 2];
+        uint32_t i0 = indices[t * 3 + 0], i1 = indices[t * 3 + 1], i2 = indices[t * 3 + 2];
         if (i0 < vertCount && i1 < vertCount && i2 < vertCount) {
             glm::vec3 fn = glm::cross(positions[i1] - positions[i0], positions[i2] - positions[i0]);
-            normals[i0] += fn;
-            normals[i1] += fn;
-            normals[i2] += fn;
+            normals[i0] += fn; normals[i1] += fn; normals[i2] += fn;
         }
     }
 
@@ -247,20 +250,19 @@ static glm::vec3 ReadVec3(const json& obj, const char* key, glm::vec3 defVal) {
 
 extern "C" EMSCRIPTEN_KEEPALIVE bool LoadBgeScene(const char* scenePath) {
     std::ifstream f(scenePath);
-    if (!f.is_open()) {
-        std::printf("[BGE WebGL2] Scene not found: %s\n", scenePath);
-        return false;
-    }
+    if (!f.is_open()) return false;
 
     json doc;
-    try {
-        f >> doc;
-    } catch (const std::exception& e) {
-        std::printf("[BGE WebGL2] JSON parse error: %s\n", e.what());
-        return false;
-    }
+    try { f >> doc; } catch (...) { return false; }
 
+    g_CurrentScenePath = scenePath;
     g_Entities.clear();
+    g_Wave = 1;
+    g_DronesToSpawn = 4;
+    g_SpawnTimer = 0.8f;
+    g_Score = 0;
+    g_PlayerHP = 100;
+
     if (doc.contains("environment")) {
         const auto& env = doc["environment"];
         g_AmbientLight = ReadVec3(env, "ambientLight", g_AmbientLight);
@@ -292,18 +294,153 @@ extern "C" EMSCRIPTEN_KEEPALIVE bool LoadBgeScene(const char* scenePath) {
                 }
             }
             if (!ent.meshKey.empty()) {
+                ent.radius = (ent.tag == "Player") ? 0.65f : 0.7f;
                 g_Entities.push_back(std::move(ent));
             }
         }
     }
-
-    std::printf("[BGE WebGL2] Loaded scene %s (%zu renderable entities)\n", scenePath, g_Entities.size());
-    char hudCmd[512];
-    std::snprintf(hudCmd, sizeof(hudCmd),
-                  "if(Module.setStatus) Module.setStatus('Scene: %s (%zu entities) | Drag to orbit, Scroll to zoom');",
-                  scenePath, g_Entities.size());
-    emscripten_run_script(hudCmd);
     return true;
+}
+
+static void SpawnPlasmaBolt(const glm::vec3& origin, const glm::vec3& dir) {
+    WebEntity bolt;
+    bolt.name = "PlasmaBolt";
+    bolt.tag = "Projectile";
+    bolt.meshKey = "Primitives/Cube";
+    bolt.position = origin + dir * 1.1f;
+    bolt.scale = glm::vec3(0.24f, 0.24f, 0.68f);
+    bolt.rotationDeg.y = glm::degrees(std::atan2(dir.x, dir.z));
+    bolt.velocity = dir * 28.0f;
+    bolt.albedo = glm::vec3(0.10f, 0.98f, 0.65f);
+    bolt.emissive = glm::vec3(0.25f, 1.8f, 1.2f);
+    bolt.radius = 0.35f;
+    bolt.lifeTime = 1.5f;
+    g_Entities.push_back(std::move(bolt));
+}
+
+static void SpawnSeekerDrone(int wave) {
+    float angle = static_cast<float>(std::rand() % 628) * 0.01f;
+    float r = 16.0f;
+    WebEntity drone;
+    drone.name = "SeekerDrone";
+    drone.tag = "Enemy";
+    drone.meshKey = g_Meshes.count("/Sandbox/GeneratedAssets/cyber_interceptor.bdb")
+                        ? "/Sandbox/GeneratedAssets/cyber_interceptor.bdb"
+                        : "Primitives/Sphere";
+    drone.position = glm::vec3(std::cos(angle) * r, 1.2f, std::sin(angle) * r);
+    drone.scale = glm::vec3(1.15f);
+    drone.albedo = glm::vec3(0.95f, 0.22f, 0.28f);
+    drone.emissive = glm::vec3(0.45f, 0.05f, 0.08f);
+    drone.radius = 0.72f;
+    drone.hp = (wave >= 3) ? 3 : 2;
+    g_Entities.push_back(std::move(drone));
+}
+
+static void StepPhysicsAndGameplay(float dt) {
+    g_FireCooldown = std::max(0.0f, g_FireCooldown - dt);
+    g_DashCooldown = std::max(0.0f, g_DashCooldown - dt);
+
+    if (glfwGetKey(g_Window, GLFW_KEY_R) == GLFW_PRESS) {
+        LoadBgeScene(g_CurrentScenePath.c_str());
+        return;
+    }
+
+    WebEntity* player = nullptr;
+    for (auto& e : g_Entities) {
+        if (e.alive && e.tag == "Player") { player = &e; break; }
+    }
+
+    if (player && g_PlayerHP > 0) {
+        glm::vec3 move(0.0f);
+        if (glfwGetKey(g_Window, GLFW_KEY_W) == GLFW_PRESS || glfwGetKey(g_Window, GLFW_KEY_UP) == GLFW_PRESS) move.z -= 1.0f;
+        if (glfwGetKey(g_Window, GLFW_KEY_S) == GLFW_PRESS || glfwGetKey(g_Window, GLFW_KEY_DOWN) == GLFW_PRESS) move.z += 1.0f;
+        if (glfwGetKey(g_Window, GLFW_KEY_A) == GLFW_PRESS || glfwGetKey(g_Window, GLFW_KEY_LEFT) == GLFW_PRESS) move.x -= 1.0f;
+        if (glfwGetKey(g_Window, GLFW_KEY_D) == GLFW_PRESS || glfwGetKey(g_Window, GLFW_KEY_RIGHT) == GLFW_PRESS) move.x += 1.0f;
+
+        if (glm::length(move) > 0.01f) {
+            g_PlayerFacing = glm::normalize(move);
+            player->velocity = g_PlayerFacing * 9.5f;
+            player->rotationDeg.y = glm::degrees(std::atan2(g_PlayerFacing.x, g_PlayerFacing.z));
+        } else {
+            player->velocity *= 0.80f;
+        }
+
+        if (glfwGetKey(g_Window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS && g_DashCooldown <= 0.0f) {
+            player->position += g_PlayerFacing * 3.2f;
+            g_DashCooldown = 1.1f;
+        }
+
+        if (glfwGetKey(g_Window, GLFW_KEY_SPACE) == GLFW_PRESS && g_FireCooldown <= 0.0f) {
+            SpawnPlasmaBolt(player->position, g_PlayerFacing);
+            g_FireCooldown = 0.16f;
+        }
+    }
+
+    g_SpawnTimer -= dt;
+    if (g_DronesToSpawn > 0 && g_SpawnTimer <= 0.0f) {
+        SpawnSeekerDrone(g_Wave);
+        g_DronesToSpawn--;
+        g_SpawnTimer = std::max(0.45f, 1.6f - g_Wave * 0.12f);
+    }
+
+    int activeEnemies = 0;
+    for (auto& e : g_Entities) {
+        if (!e.alive) continue;
+
+        if (e.tag == "Enemy") {
+            activeEnemies++;
+            if (player) {
+                glm::vec3 toP = player->position - e.position;
+                toP.y = 0.0f;
+                float dist = glm::length(toP);
+                if (dist > 0.05f) {
+                    glm::vec3 dir = toP / dist;
+                    e.velocity.x = dir.x * (4.4f + g_Wave * 0.35f);
+                    e.velocity.z = dir.z * (4.4f + g_Wave * 0.35f);
+                    e.rotationDeg.y = glm::degrees(std::atan2(dir.x, dir.z));
+                }
+                e.position.y = 1.2f + 0.25f * std::sin(g_Time * 4.5f + e.position.x);
+
+                if (dist < (e.radius + player->radius) && g_PlayerHP > 0) {
+                    g_PlayerHP = std::max(0, g_PlayerHP - 15);
+                    e.alive = false;
+                }
+            }
+        } else if (e.tag == "Projectile") {
+            e.lifeTime -= dt;
+            if (e.lifeTime <= 0.0f || std::abs(e.position.x) > 18.2f || std::abs(e.position.z) > 18.2f) {
+                e.alive = false;
+            } else {
+                for (auto& target : g_Entities) {
+                    if (!target.alive || target.tag != "Enemy") continue;
+                    glm::vec2 diff(e.position.x - target.position.x, e.position.z - target.position.z);
+                    if (glm::length(diff) < (e.radius + target.radius)) {
+                        e.alive = false;
+                        target.hp--;
+                        if (target.hp <= 0) {
+                            target.alive = false;
+                            g_Score += 100;
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+
+        e.position += e.velocity * dt;
+        if (e.tag == "Player" || e.tag == "Enemy") {
+            e.position.x = glm::clamp(e.position.x, -17.8f, 17.8f);
+            e.position.z = glm::clamp(e.position.z, -17.8f, 17.8f);
+        }
+    }
+
+    if (g_DronesToSpawn == 0 && activeEnemies == 0 && g_PlayerHP > 0) {
+        g_Wave++;
+        g_DronesToSpawn = 3 + g_Wave * 2;
+        g_SpawnTimer = 1.5f;
+    }
+
+    g_Entities.erase(std::remove_if(g_Entities.begin(), g_Entities.end(), [](const WebEntity& e) { return !e.alive; }), g_Entities.end());
 }
 
 static void MouseButtonCallback(GLFWwindow* win, int button, int action, int mods) {
@@ -318,18 +455,20 @@ static void CursorPosCallback(GLFWwindow* win, double x, double y) {
     (void)win;
     if (!g_Dragging) return;
     g_CamYaw -= static_cast<float>(x - g_LastX) * 0.008f;
-    g_CamPitch = glm::clamp(g_CamPitch + static_cast<float>(y - g_LastY) * 0.008f, 0.08f, 1.45f);
-    g_LastX = x;
-    g_LastY = y;
+    g_CamPitch = glm::clamp(g_CamPitch + static_cast<float>(y - g_LastY) * 0.008f, 0.12f, 1.45f);
+    g_LastX = x; g_LastY = y;
 }
 
 static void ScrollCallback(GLFWwindow* win, double xoff, double yoff) {
     (void)win; (void)xoff;
-    g_CamDist = glm::clamp(g_CamDist - static_cast<float>(yoff) * 1.6f, 4.0f, 80.0f);
+    g_CamDist = glm::clamp(g_CamDist - static_cast<float>(yoff) * 1.6f, 6.0f, 80.0f);
 }
 
 static void MainLoop() {
-    g_Time += 0.016f;
+    const float dt = 0.016f;
+    g_Time += dt;
+    StepPhysicsAndGameplay(dt);
+
     int w = 1280, h = 720;
     glfwGetFramebufferSize(g_Window, &w, &h);
     if (h == 0) h = 1;
@@ -362,12 +501,7 @@ static void MainLoop() {
         if (it == g_Meshes.end()) it = g_Meshes.find("Primitives/Cube");
         if (it == g_Meshes.end()) continue;
 
-        glm::vec3 pos = ent.position;
-        if (ent.tag == "Player") {
-            pos.y += 0.12f * std::sin(g_Time * 3.0f);
-        }
-
-        glm::mat4 model = glm::translate(glm::mat4(1.0f), pos);
+        glm::mat4 model = glm::translate(glm::mat4(1.0f), ent.position);
         model = glm::rotate(model, glm::radians(ent.rotationDeg.y), glm::vec3(0.0f, 1.0f, 0.0f));
         model = glm::rotate(model, glm::radians(ent.rotationDeg.x), glm::vec3(1.0f, 0.0f, 0.0f));
         model = glm::rotate(model, glm::radians(ent.rotationDeg.z), glm::vec3(0.0f, 0.0f, 1.0f));
@@ -385,6 +519,14 @@ static void MainLoop() {
         } else {
             glDrawArrays(GL_TRIANGLES, 0, it->second.indexCount);
         }
+    }
+
+    if (static_cast<int>(g_Time * 10) % 5 == 0) {
+        char hudCmd[256];
+        std::snprintf(hudCmd, sizeof(hudCmd),
+                      "if(Module.setStatus) Module.setStatus('Wave %d | Score: %d | HP: %d%% | WASD/Arrows Move, Space Fire, Shift Dash, R Reset');",
+                      g_Wave, g_Score, g_PlayerHP);
+        emscripten_run_script(hudCmd);
     }
 
     glfwSwapBuffers(g_Window);
@@ -413,6 +555,7 @@ int main() {
     glEnable(GL_DEPTH_TEST);
 
     BuildBuiltinPrimitives();
+    LoadBdbMesh("/Sandbox/GeneratedAssets/cyber_interceptor.bdb");
     if (!LoadBgeScene("/Sandbox/ArenaWaveShooter/ArenaWaveShooter.bge.json")) {
         LoadBgeScene("/Sandbox/ArenaWaveShooter/arena_wave_shooter.bge.json");
     }

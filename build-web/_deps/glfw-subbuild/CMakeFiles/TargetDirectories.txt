@@ -1,3 +1,0 @@
-/Users/briancroner/Documents/GitHub/BriansGameEngine/build-web/_deps/glfw-subbuild/CMakeFiles/glfw-populate.dir
-/Users/briancroner/Documents/GitHub/BriansGameEngine/build-web/_deps/glfw-subbuild/CMakeFiles/edit_cache.dir
-/Users/briancroner/Documents/GitHub/BriansGameEngine/build-web/_deps/glfw-subbuild/CMakeFiles/rebuild_cache.dir
